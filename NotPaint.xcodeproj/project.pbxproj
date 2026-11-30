@@ -1,0 +1,482 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		E8082064B178848C4E8D45C9 /* ToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ABEF2CCA8EFADC87AEA222E /* ToolTests.swift */; };
+		68CB45DEAF881DD1E4DB19CF /* ColorPickerTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0340FC0D22E2D02F0DF9D5 /* ColorPickerTool.swift */; };
+		0A9AC14522F861CCE1648BCF /* FillTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4083C702C12A2DEFFDCEAA7E /* FillTool.swift */; };
+		141182699A02BDCFB96C1417 /* SelectionTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40AD9C9633F4E1736AB658A /* SelectionTool.swift */; };
+		D8EB3DBED6B69EAE3C615C20 /* ShapeTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = D281478E46911F567A6F323A /* ShapeTool.swift */; };
+		A68D4FBD8FD9A22F5CFFAC65 /* FreehandTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF65CC8D2EC39D9969C17C29 /* FreehandTool.swift */; };
+		659C5B546C3A49EC2774CE6F /* CanvasTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D09A934AC78C7F20D8B5FD /* CanvasTool.swift */; };
+		424857ABEC09CE40A5EF1843 /* RulerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3CFBC0463763A02243B739 /* RulerViews.swift */; };
+		1D765D15902101EE30FBE35C /* CanvasWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */; };
+		627CD74B31F535509689A3DD /* ShapeSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6AA790F25B2127AD4B2EB0 /* ShapeSpec.swift */; };
+		ACC13BBEA58E419582E28BFB /* PaintDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 425987ACA2B8104EE8F5C060 /* PaintDocumentTests.swift */; };
+		78AA44076EF1FC697D234D1A /* UndoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A7A9255BB6571AAB68602E /* UndoTests.swift */; };
+		3C451CC4BC2C638EC61DD7F6 /* BitmapCanvasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388586DE4ED1001ADAB88570 /* BitmapCanvasTests.swift */; };
+		6F2066C77A6A9D592D0419D9 /* TestHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E890A96FB483670904A01EF /* TestHelpers.swift */; };
+		44460C785042600FA1B5B934 /* PixelUndoHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA2A8EFE08041976B0CCF843 /* PixelUndoHistory.swift */; };
+		BB0000010000000000000001 /* NotPaintApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000000000001 /* NotPaintApp.swift */; };
+		BB0000020000000000000002 /* Tool.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000002 /* Tool.swift */; };
+		BB0000030000000000000003 /* BitmapCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000030000000000000003 /* BitmapCanvas.swift */; };
+		BB0000040000000000000004 /* PaintDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000040000000000000004 /* PaintDocument.swift */; };
+		BB0000050000000000000005 /* CanvasNSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000050000000000000005 /* CanvasNSView.swift */; };
+		BB0000060000000000000006 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000060000000000000006 /* ContentView.swift */; };
+		BB0000990000000000000099 /* WindowCloseGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000990000000000000099 /* WindowCloseGuard.swift */; };
+		BB0000070000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000070000000000000007 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EE0000080000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DD0000080000000000000008 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DD0000040000000000000004;
+			remoteInfo = NotPaint;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1ABEF2CCA8EFADC87AEA222E /* ToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolTests.swift; sourceTree = "<group>"; };
+		2C0340FC0D22E2D02F0DF9D5 /* ColorPickerTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPickerTool.swift; sourceTree = "<group>"; };
+		4083C702C12A2DEFFDCEAA7E /* FillTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FillTool.swift; sourceTree = "<group>"; };
+		D40AD9C9633F4E1736AB658A /* SelectionTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionTool.swift; sourceTree = "<group>"; };
+		D281478E46911F567A6F323A /* ShapeTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapeTool.swift; sourceTree = "<group>"; };
+		BF65CC8D2EC39D9969C17C29 /* FreehandTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreehandTool.swift; sourceTree = "<group>"; };
+		34D09A934AC78C7F20D8B5FD /* CanvasTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasTool.swift; sourceTree = "<group>"; };
+		AF3CFBC0463763A02243B739 /* RulerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulerViews.swift; sourceTree = "<group>"; };
+		242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasWorkspaceView.swift; sourceTree = "<group>"; };
+		BD6AA790F25B2127AD4B2EB0 /* ShapeSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapeSpec.swift; sourceTree = "<group>"; };
+		425987ACA2B8104EE8F5C060 /* PaintDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintDocumentTests.swift; sourceTree = "<group>"; };
+		93A7A9255BB6571AAB68602E /* UndoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoTests.swift; sourceTree = "<group>"; };
+		388586DE4ED1001ADAB88570 /* BitmapCanvasTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitmapCanvasTests.swift; sourceTree = "<group>"; };
+		9E890A96FB483670904A01EF /* TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };
+		BA2A8EFE08041976B0CCF843 /* PixelUndoHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PixelUndoHistory.swift; sourceTree = "<group>"; };
+		EE0000000000000000000000 /* NotPaintTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotPaintTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000000 /* NotPaint.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotPaint.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000010000000000000001 /* NotPaintApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotPaintApp.swift; sourceTree = "<group>"; };
+		AA0000020000000000000002 /* Tool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tool.swift; sourceTree = "<group>"; };
+		AA0000030000000000000003 /* BitmapCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitmapCanvas.swift; sourceTree = "<group>"; };
+		AA0000040000000000000004 /* PaintDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintDocument.swift; sourceTree = "<group>"; };
+		AA0000050000000000000005 /* CanvasNSView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasNSView.swift; sourceTree = "<group>"; };
+		AA0000060000000000000006 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AA0000990000000000000099 /* WindowCloseGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowCloseGuard.swift; sourceTree = "<group>"; };
+		AA0000070000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DD0000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000020000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		CC0000000000000000000000 = {
+			isa = PBXGroup;
+			children = (
+				CC0000010000000000000001 /* NotPaint */,
+				EE0000010000000000000001 /* NotPaintTests */,
+				CC0000020000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CC0000010000000000000001 /* NotPaint */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000010000000000000001 /* NotPaintApp.swift */,
+				CC0000030000000000000003 /* Models */,
+				CC0000040000000000000004 /* Views */,
+				AA0000070000000000000007 /* Assets.xcassets */,
+			);
+			path = NotPaint;
+			sourceTree = "<group>";
+		};
+		CC0000020000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000000 /* NotPaint.app */,
+				EE0000000000000000000000 /* NotPaintTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		CC0000030000000000000003 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				BD6AA790F25B2127AD4B2EB0 /* ShapeSpec.swift */,
+				BA2A8EFE08041976B0CCF843 /* PixelUndoHistory.swift */,
+				AA0000020000000000000002 /* Tool.swift */,
+				AA0000030000000000000003 /* BitmapCanvas.swift */,
+				AA0000040000000000000004 /* PaintDocument.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		CC0000040000000000000004 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				AF3CFBC0463763A02243B739 /* RulerViews.swift */,
+				242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */,
+				AA0000050000000000000005 /* CanvasNSView.swift */,
+				AA0000060000000000000006 /* ContentView.swift */,
+				AA0000990000000000000099 /* WindowCloseGuard.swift */,
+				EE00000A000000000000000A /* Tools */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		EE0000010000000000000001 /* NotPaintTests */ = {
+			isa = PBXGroup;
+			children = (
+				1ABEF2CCA8EFADC87AEA222E /* ToolTests.swift */,
+				425987ACA2B8104EE8F5C060 /* PaintDocumentTests.swift */,
+				93A7A9255BB6571AAB68602E /* UndoTests.swift */,
+				388586DE4ED1001ADAB88570 /* BitmapCanvasTests.swift */,
+				9E890A96FB483670904A01EF /* TestHelpers.swift */,
+			);
+			path = NotPaintTests;
+			sourceTree = "<group>";
+		};
+		EE00000A000000000000000A /* Tools */ = {
+			isa = PBXGroup;
+			children = (
+				2C0340FC0D22E2D02F0DF9D5 /* ColorPickerTool.swift */,
+				4083C702C12A2DEFFDCEAA7E /* FillTool.swift */,
+				D40AD9C9633F4E1736AB658A /* SelectionTool.swift */,
+				D281478E46911F567A6F323A /* ShapeTool.swift */,
+				BF65CC8D2EC39D9969C17C29 /* FreehandTool.swift */,
+				34D09A934AC78C7F20D8B5FD /* CanvasTool.swift */,
+			);
+			path = Tools;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DD0000040000000000000004 /* NotPaint */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DD0000050000000000000005 /* Build configuration list for PBXNativeTarget "NotPaint" */;
+			buildPhases = (
+				DD0000020000000000000002 /* Sources */,
+				DD0000010000000000000001 /* Frameworks */,
+				DD0000030000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NotPaint;
+			productName = NotPaint;
+			productReference = AA0000000000000000000000 /* NotPaint.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EE0000040000000000000004 /* NotPaintTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EE0000050000000000000005 /* Build configuration list for PBXNativeTarget "NotPaintTests" */;
+			buildPhases = (
+				EE0000030000000000000003 /* Sources */,
+				EE0000020000000000000002 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EE0000090000000000000009 /* PBXTargetDependency */,
+			);
+			name = NotPaintTests;
+			productName = NotPaintTests;
+			productReference = EE0000000000000000000000 /* NotPaintTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		DD0000080000000000000008 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					DD0000040000000000000004 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					EE0000040000000000000004 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = DD0000040000000000000004;
+					};
+				};
+			};
+			buildConfigurationList = DD0000090000000000000009 /* Build configuration list for PBXProject "NotPaint" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = CC0000000000000000000000;
+			productRefGroup = CC0000020000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DD0000040000000000000004 /* NotPaint */,
+				EE0000040000000000000004 /* NotPaintTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DD0000030000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0000070000000000000007 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DD0000020000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				68CB45DEAF881DD1E4DB19CF /* ColorPickerTool.swift in Sources */,
+				0A9AC14522F861CCE1648BCF /* FillTool.swift in Sources */,
+				141182699A02BDCFB96C1417 /* SelectionTool.swift in Sources */,
+				D8EB3DBED6B69EAE3C615C20 /* ShapeTool.swift in Sources */,
+				A68D4FBD8FD9A22F5CFFAC65 /* FreehandTool.swift in Sources */,
+				659C5B546C3A49EC2774CE6F /* CanvasTool.swift in Sources */,
+				424857ABEC09CE40A5EF1843 /* RulerViews.swift in Sources */,
+				1D765D15902101EE30FBE35C /* CanvasWorkspaceView.swift in Sources */,
+				627CD74B31F535509689A3DD /* ShapeSpec.swift in Sources */,
+				44460C785042600FA1B5B934 /* PixelUndoHistory.swift in Sources */,
+				BB0000010000000000000001 /* NotPaintApp.swift in Sources */,
+				BB0000020000000000000002 /* Tool.swift in Sources */,
+				BB0000030000000000000003 /* BitmapCanvas.swift in Sources */,
+				BB0000040000000000000004 /* PaintDocument.swift in Sources */,
+				BB0000050000000000000005 /* CanvasNSView.swift in Sources */,
+				BB0000060000000000000006 /* ContentView.swift in Sources */,
+				BB0000990000000000000099 /* WindowCloseGuard.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000030000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E8082064B178848C4E8D45C9 /* ToolTests.swift in Sources */,
+				ACC13BBEA58E419582E28BFB /* PaintDocumentTests.swift in Sources */,
+				78AA44076EF1FC697D234D1A /* UndoTests.swift in Sources */,
+				3C451CC4BC2C638EC61DD7F6 /* BitmapCanvasTests.swift in Sources */,
+				6F2066C77A6A9D592D0419D9 /* TestHelpers.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		EE0000090000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DD0000040000000000000004 /* NotPaint */;
+			targetProxy = EE0000080000000000000008 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		DD0000060000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = NotPaint;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notpaint.NotPaint;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		DD0000070000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = NotPaint;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notpaint.NotPaint;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		DD0000100000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		DD0000110000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		EE0000060000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notpaint.NotPaintTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NotPaint.app/Contents/MacOS/NotPaint";
+			};
+			name = Debug;
+		};
+		EE0000070000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notpaint.NotPaintTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NotPaint.app/Contents/MacOS/NotPaint";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		DD0000050000000000000005 /* Build configuration list for PBXNativeTarget "NotPaint" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD0000060000000000000006 /* Debug */,
+				DD0000070000000000000007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DD0000090000000000000009 /* Build configuration list for PBXProject "NotPaint" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD0000100000000000000010 /* Debug */,
+				DD0000110000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EE0000050000000000000005 /* Build configuration list for PBXNativeTarget "NotPaintTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EE0000060000000000000006 /* Debug */,
+				EE0000070000000000000007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = DD0000080000000000000008 /* Project object */;
+}
