@@ -340,6 +340,33 @@ final class BitmapCanvas {
         }
     }
 
+    /// Largest width or height the canvas can be resized to (16384² RGBA is 1 GB).
+    static let maxDimension = 16384
+
+    /// Changes the canvas size, keeping the pixels anchored at the top-left. New area is filled
+    /// with `background`; area outside the new size is cut off. Undoable. Returns false if the
+    /// size didn't change.
+    @discardableResult
+    func resize(toWidth newWidth: Int, height newHeight: Int, background: CanvasBackground) -> Bool {
+        let w = min(max(newWidth, 1), Self.maxDimension)
+        let h = min(max(newHeight, 1), Self.maxDimension)
+        guard w != width || h != height else { return false }
+        pushUndoSnapshot()
+
+        var resized = Self.makeFilledBuffer(width: w, height: h, background: background)
+        let rowBytes = min(width, w) * 4
+        for y in 0..<min(height, h) {
+            let src = y * width * 4
+            let dst = y * w * 4
+            resized.replaceSubrange(dst..<(dst + rowBytes), with: pixels[src..<(src + rowBytes)])
+        }
+        width = w
+        height = h
+        pixels = resized
+        cachedImage = nil
+        return true
+    }
+
     func crop(to rect: CGRect) -> Bool {
         guard let region = extractRegion(rect) else { return false }
         pushUndoSnapshot()

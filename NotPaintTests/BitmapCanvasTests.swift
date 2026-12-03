@@ -179,6 +179,48 @@ final class BitmapCanvasTests: XCTestCase {
         XCTAssertEqual(canvas.rgba(3, 2), white)
     }
 
+    func testResizeLargerKeepsTopLeftAndFillsWithBackground() {
+        let canvas = BitmapCanvas(width: 2, height: 2, background: .black)
+        XCTAssertTrue(canvas.resize(toWidth: 4, height: 3, background: .transparent))
+        XCTAssertEqual(canvas.width, 4)
+        XCTAssertEqual(canvas.height, 3)
+        XCTAssertEqual(canvas.rgba(1, 1), black)
+        XCTAssertEqual(canvas.rgba(3, 2), clear)
+    }
+
+    func testResizeSmallerCutsOffRightAndBottom() {
+        let canvas = BitmapCanvas(width: 4, height: 4)
+        canvas.fillSolid(CGRect(x: 0, y: 0, width: 1, height: 1), .black)
+        canvas.fillSolid(CGRect(x: 3, y: 3, width: 1, height: 1), .black)
+        XCTAssertTrue(canvas.resize(toWidth: 2, height: 3, background: .white))
+        XCTAssertEqual(canvas.width, 2)
+        XCTAssertEqual(canvas.height, 3)
+        XCTAssertEqual(canvas.rgba(0, 0), black)
+        XCTAssertEqual(canvas.rgba(1, 2), white)
+    }
+
+    func testResizeIsUndoableAndRedoable() {
+        let canvas = BitmapCanvas(width: 3, height: 3)
+        canvas.fillSolid(CGRect(x: 2, y: 2, width: 1, height: 1), .black)
+        let before = canvas.allPixels
+        canvas.resize(toWidth: 1, height: 1, background: .white)
+        XCTAssertTrue(canvas.undo())
+        XCTAssertEqual(canvas.width, 3)
+        XCTAssertEqual(canvas.allPixels, before)
+        XCTAssertTrue(canvas.redo())
+        XCTAssertEqual(canvas.width, 1)
+        XCTAssertEqual(canvas.height, 1)
+    }
+
+    func testResizeClampsAndSameSizeIsANoOp() {
+        let canvas = BitmapCanvas(width: 3, height: 3)
+        XCTAssertFalse(canvas.resize(toWidth: 3, height: 3, background: .white))
+        XCTAssertFalse(canvas.canUndo)
+        canvas.resize(toWidth: 0, height: -5, background: .white)
+        XCTAssertEqual(canvas.width, 1)
+        XCTAssertEqual(canvas.height, 1)
+    }
+
     func testExtractRegionClipsToCanvas() {
         let region = BitmapCanvas(width: 4, height: 4).extractRegion(CGRect(x: 2, y: 2, width: 10, height: 10))
         XCTAssertEqual(region?.width, 2)

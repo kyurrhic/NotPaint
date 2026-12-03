@@ -231,8 +231,17 @@ final class PaintDocument {
         return canvas.canRedo
     }
 
-    var canvasWidth: Int { canvas.width }
-    var canvasHeight: Int { canvas.height }
+    // Reading canvasRevision makes SwiftUI views that show the size refresh after a resize,
+    // crop or undo (the canvas object itself isn't observed).
+    var canvasWidth: Int {
+        _ = canvasRevision
+        return canvas.width
+    }
+
+    var canvasHeight: Int {
+        _ = canvasRevision
+        return canvas.height
+    }
 
     var displayFileName: String {
         currentFileURL?.lastPathComponent ?? "Untitled"
@@ -302,6 +311,15 @@ final class PaintDocument {
             canvas.pushUndoSnapshot()
             canvas.fillRect(rect, with: canvasBackground)
             selectionRect = nil
+            markCanvasDirty()
+        }
+    }
+
+    /// Resizes the canvas from the bottom-right, keeping the top-left fixed (like dragging
+    /// Paint's canvas handles). Any selection is committed first.
+    func resizeCanvas(width: Int, height: Int) {
+        commitSelectionIfNeeded()
+        if canvas.resize(toWidth: width, height: height, background: canvasBackground) {
             markCanvasDirty()
         }
     }

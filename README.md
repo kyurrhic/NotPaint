@@ -6,8 +6,10 @@ A simple, native macOS bitmap paint application inspired by classic Microsoft Pa
 
 - **Pure macOS single-window app** targeting Apple Silicon (`arm64`)
 - **Bitmap canvas** (RGBA8 pixel buffer, crisp non-antialiased classic paint rendering, with configurable default background: **White**, **Black**, or **Transparent**)
+- **Canvas resizing:** Drag classic Paint-style handles on the right edge, bottom edge, or bottom-right corner with a live dashed outline and pixel size preview (anchored at top-left, fills new space with the canvas background, up to `16384 × 16384` px, fully undoable)
 - **Drawing tools:**
   - Rectangular Selection (drag to select, move, arrow-nudge, `⌘A` Select All, `⌘X`/`⌘C`/`⌘V` Cut/Copy/Paste as movable selection, Delete, Crop to Selection)
+  - Canvas resizing: drag the handles on the canvas's right edge, bottom edge or bottom-right corner (undoable; new area uses the background color)
   - Freehand Pencil / Brush
   - Eraser
   - Straight Line (hold `Shift` to snap to 45° angles)
@@ -69,12 +71,19 @@ NotPaint/
 ├── Views/
 │   ├── ContentView.swift          # Toolbar ribbon, color palette, status bar
 │   ├── CanvasWorkspaceView.swift  # Scroll view, cursor-anchored zoom, ruler layout
+│   ├── CanvasResizeHandles.swift  # Edge/corner canvas resize grips and live dimension preview
 │   ├── RulerViews.swift           # Sticky pixel rulers
+│   ├── CanvasResizeHandles.swift  # Canvas resize grips and size preview
 │   ├── CanvasNSView.swift         # Bitmap rendering and mouse/keyboard routing
 │   ├── WindowCloseGuard.swift     # Save prompt when the window is closed
 │   └── Tools/                     # One handler per tool (selection, freehand, shapes, fill, picker)
-└── Assets.xcassets/               # App icon and accent color assets
+├── AppIcon.icon/                  # Layered macOS app icon bundle
+└── Assets.xcassets/               # Accent color assets
 NotPaintTests/                     # Unit tests for the canvas, undo history, document, and tools
+Design/
+├── icon.png                       # Source artwork for the app icon
+└── scripts/
+    └── make_icon_layer.swift      # Helper script to generate icon layer assets
 ```
 
 ## License

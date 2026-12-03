@@ -15,6 +15,7 @@
 		A68D4FBD8FD9A22F5CFFAC65 /* FreehandTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF65CC8D2EC39D9969C17C29 /* FreehandTool.swift */; };
 		659C5B546C3A49EC2774CE6F /* CanvasTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D09A934AC78C7F20D8B5FD /* CanvasTool.swift */; };
 		424857ABEC09CE40A5EF1843 /* RulerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3CFBC0463763A02243B739 /* RulerViews.swift */; };
+		424857ABEC09CE40A5EF1844 /* CanvasResizeHandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3CFBC0463763A02243B740 /* CanvasResizeHandles.swift */; };
 		1D765D15902101EE30FBE35C /* CanvasWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */; };
 		627CD74B31F535509689A3DD /* ShapeSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6AA790F25B2127AD4B2EB0 /* ShapeSpec.swift */; };
 		ACC13BBEA58E419582E28BFB /* PaintDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 425987ACA2B8104EE8F5C060 /* PaintDocumentTests.swift */; };
@@ -30,6 +31,7 @@
 		BB0000060000000000000006 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000060000000000000006 /* ContentView.swift */; };
 		BB0000990000000000000099 /* WindowCloseGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000990000000000000099 /* WindowCloseGuard.swift */; };
 		BB0000070000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000070000000000000007 /* Assets.xcassets */; };
+		BB00000F000000000000000F /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = AA00000F000000000000000F /* AppIcon.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +53,7 @@
 		BF65CC8D2EC39D9969C17C29 /* FreehandTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreehandTool.swift; sourceTree = "<group>"; };
 		34D09A934AC78C7F20D8B5FD /* CanvasTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasTool.swift; sourceTree = "<group>"; };
 		AF3CFBC0463763A02243B739 /* RulerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulerViews.swift; sourceTree = "<group>"; };
+		AF3CFBC0463763A02243B740 /* CanvasResizeHandles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasResizeHandles.swift; sourceTree = "<group>"; };
 		242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasWorkspaceView.swift; sourceTree = "<group>"; };
 		BD6AA790F25B2127AD4B2EB0 /* ShapeSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapeSpec.swift; sourceTree = "<group>"; };
 		425987ACA2B8104EE8F5C060 /* PaintDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintDocumentTests.swift; sourceTree = "<group>"; };
@@ -68,6 +71,7 @@
 		AA0000060000000000000006 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AA0000990000000000000099 /* WindowCloseGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowCloseGuard.swift; sourceTree = "<group>"; };
 		AA0000070000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AA00000F000000000000000F /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,6 +108,7 @@
 				CC0000030000000000000003 /* Models */,
 				CC0000040000000000000004 /* Views */,
 				AA0000070000000000000007 /* Assets.xcassets */,
+				AA00000F000000000000000F /* AppIcon.icon */,
 			);
 			path = NotPaint;
 			sourceTree = "<group>";
@@ -133,6 +138,7 @@
 			isa = PBXGroup;
 			children = (
 				AF3CFBC0463763A02243B739 /* RulerViews.swift */,
+				AF3CFBC0463763A02243B740 /* CanvasResizeHandles.swift */,
 				242A1FB416D7F6BAFDF08EDB /* CanvasWorkspaceView.swift */,
 				AA0000050000000000000005 /* CanvasNSView.swift */,
 				AA0000060000000000000006 /* ContentView.swift */,
@@ -248,6 +254,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BB0000070000000000000007 /* Assets.xcassets in Resources */,
+				BB00000F000000000000000F /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -265,6 +272,7 @@
 				A68D4FBD8FD9A22F5CFFAC65 /* FreehandTool.swift in Sources */,
 				659C5B546C3A49EC2774CE6F /* CanvasTool.swift in Sources */,
 				424857ABEC09CE40A5EF1843 /* RulerViews.swift in Sources */,
+				424857ABEC09CE40A5EF1844 /* CanvasResizeHandles.swift in Sources */,
 				1D765D15902101EE30FBE35C /* CanvasWorkspaceView.swift in Sources */,
 				627CD74B31F535509689A3DD /* ShapeSpec.swift in Sources */,
 				44460C785042600FA1B5B934 /* PixelUndoHistory.swift in Sources */,

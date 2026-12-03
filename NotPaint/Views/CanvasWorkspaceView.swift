@@ -36,6 +36,14 @@ final class CanvasWorkspaceView: NSView {
     private let scrollView = ZoomableScrollView()
     private let documentContainer = FlippedContainerView()
     private let canvasView: CanvasNSView
+    private let resizeHandles = [
+        CanvasResizeHandle(edge: .right),
+        CanvasResizeHandle(edge: .bottom),
+        CanvasResizeHandle(edge: .corner),
+    ]
+    private let resizePreview = CanvasResizePreviewView()
+    /// Room past the preview outline for its size label while dragging.
+    private let resizeLabelRoom: CGFloat = 140
 
     private let rulerCorner = RulerCornerView()
     private let horizontalRuler = RulerStripView(orientation: .horizontal)
@@ -107,6 +115,12 @@ final class CanvasWorkspaceView: NSView {
         }
 
         documentContainer.addSubview(canvasView)
+        for handle in resizeHandles {
+            handle.onDrag = { [weak self] delta in self?.previewResize(by: delta) }
+            handle.onEnd = { [weak self] delta in self?.finishResize(by: delta) }
+            documentContainer.addSubview(handle)
+        }
+        documentContainer.addSubview(resizePreview)
         scrollView.documentView = documentContainer
 
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -289,6 +303,66 @@ final class CanvasWorkspaceView: NSView {
         documentContainer.frame = CGRect(x: 0, y: 0, width: containerW, height: containerH)
         canvasView.frame = CGRect(x: canvasMargin, y: canvasMargin, width: scaledW, height: scaledH)
         canvasView.currentScale = currentScale
+        resizePreview.frame = documentContainer.bounds
+        layoutResizeHandles()
+    }
+
+    // MARK: - Canvas Resize Handles
+
+    private func layoutResizeHandles() {
+        let canvas = canvasView.frame
+        let side = CanvasResizeHandle.frameSide
+        // Centre of each grip sits just outside the canvas edge so it never covers pixels.
+        let outside = CanvasResizeHandle.gripSize / 2 + 2
+        for handle in resizeHandles {
+            let center: CGPoint
+            switch handle.edge {
+            case .right: center = CGPoint(x: canvas.maxX + outside, y: canvas.midY)
+            case .bottom: center = CGPoint(x: canvas.midX, y: canvas.maxY + outside)
+            case .corner: center = CGPoint(x: canvas.maxX + outside, y: canvas.maxY + outside)
+            }
+            handle.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        }
+        window?.invalidateCursorRects(for: documentContainer)
+    }
+
+    /// Canvas size in pixels after dragging a handle by `delta` container points.
+    private func resizedPixelSize(by delta: CGSize) -> (width: Int, height: Int) {
+        let width = Int((CGFloat(document.canvasWidth) + delta.width / currentScale).rounded())
+        let height = Int((CGFloat(document.canvasHeight) + delta.height / currentScale).rounded())
+        return (
+            min(max(width, 1), BitmapCanvas.maxDimension),
+            min(max(height, 1), BitmapCanvas.maxDimension)
+        )
+    }
+
+    private func previewResize(by delta: CGSize) {
+        let size = resizedPixelSize(by: delta)
+        let rect = CGRect(
+            x: canvasMargin,
+            y: canvasMargin,
+            width: CGFloat(size.width) * currentScale,
+            height: CGFloat(size.height) * currentScale
+        )
+        // Grow the scrollable area so the outline (and autoscroll) can go past the old edge.
+        var container = documentContainer.frame
+        container.size.width = max(container.width, rect.maxX + canvasMargin + resizeLabelRoom)
+        container.size.height = max(container.height, rect.maxY + canvasMargin + resizeLabelRoom)
+        if container != documentContainer.frame {
+            documentContainer.frame = container
+            resizePreview.frame = documentContainer.bounds
+        }
+        resizePreview.preview = (rect, size)
+    }
+
+    private func finishResize(by delta: CGSize) {
+        let size = resizedPixelSize(by: delta)
+        resizePreview.preview = nil
+        document.resizeCanvas(width: size.width, height: size.height)
+        lastCanvasSize = CGSize(width: document.canvasWidth, height: document.canvasHeight)
+        updateDocumentLayout()
+        canvasView.needsDisplay = true
+        syncRulers()
     }
 
     @objc private func clipViewBoundsDidChange(_ notification: Notification) {
