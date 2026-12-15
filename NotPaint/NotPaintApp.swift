@@ -4,6 +4,12 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let document = PaintDocument()
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first(where: { BitmapCanvas.canOpenFile(at: $0) }) ?? urls.first else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        document.openImage(at: url)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         document.confirmSaveOrDiscardIfNeeded() ? .terminateNow : .terminateCancel
     }
@@ -28,7 +34,7 @@ struct NotPaintApp: App {
                 .keyboardShortcut("n", modifiers: .command)
 
                 Button("Open…") {
-                    document.openPNG()
+                    document.openImage()
                 }
                 .keyboardShortcut("o", modifiers: .command)
 

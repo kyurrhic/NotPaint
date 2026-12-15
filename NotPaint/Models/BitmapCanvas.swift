@@ -1,8 +1,9 @@
 import AppKit
 import CoreGraphics
 import ImageIO
+import UniformTypeIdentifiers
 
-/// Raw RGBA8 bitmap backing store with CoreGraphics drawing, flood fill, PNG I/O, and undo/redo.
+/// Raw RGBA8 bitmap backing store with CoreGraphics drawing, flood fill, image I/O, and undo/redo.
 final class BitmapCanvas {
     static let defaultWidth = 1024
     static let defaultHeight = 768
@@ -634,7 +635,45 @@ final class BitmapCanvas {
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
     }
 
-    // MARK: - PNG I/O
+    // MARK: - Image I/O
+
+    static let supportedOpenTypes: [UTType] = [
+        .png, .jpeg, .heic, .heif, .tiff, .gif, .bmp, .webP, .ico, .icns,
+    ]
+
+    static let supportedSaveTypes: [UTType] = [
+        .png, .jpeg, .tiff, .bmp, .gif, .heic,
+    ]
+
+    static func canOpenFile(at url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        if let isDir = try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory, isDir {
+            return false
+        }
+        let contentType = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+            ?? UTType(filenameExtension: url.pathExtension)
+        guard let contentType else { return false }
+        return supportedOpenTypes.contains { contentType.conforms(to: $0) }
+    }
+
+    static func writableType(for url: URL) -> UTType? {
+        guard !url.pathExtension.isEmpty,
+              let type = UTType(filenameExtension: url.pathExtension) else {
+            return nil
+        }
+        if type.conforms(to: .png) { return .png }
+        if type.conforms(to: .jpeg) { return .jpeg }
+        if type.conforms(to: .tiff) { return .tiff }
+        if type.conforms(to: .bmp) { return .bmp }
+        if type.conforms(to: .gif) { return .gif }
+        if type.conforms(to: .heic) || type.conforms(to: .heif) {
+            let writable = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
+            if writable.contains(UTType.heic.identifier) {
+                return .heic
+            }
+        }
+        return nil
+    }
 
     func pngData() -> Data? {
         guard let cgImage = makeCGImage() else { return nil }
@@ -642,13 +681,145 @@ final class BitmapCanvas {
         return rep.representation(using: .png, properties: [:])
     }
 
-    /// Loads a PNG with its own alpha channel intact (it is not flattened onto any background).
-    func loadPNG(from url: URL) -> Bool {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            return false
+    func imageData(for type: UTType, jpegQuality: CGFloat = 0.92) -> Data? {
+        if type.conforms(to: .png) {
+            return pngData()
         }
 
+        let sourceImage: CGImage?
+        if type.conforms(to: .jpeg) || type.conforms(to: .bmp) {
+            sourceImage = makeFlattenedCGImage()
+        } else {
+            sourceImage = makeCGImage()
+        }
+        guard let cgImage = sourceImage else { return nil }
+
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            type.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+
+        var options: [CFString: Any] = [:]
+        if type.conforms(to: .jpeg) || type.conforms(to: .heic) {
+            options[kCGImageDestinationLossyCompressionQuality] = jpegQuality
+        }
+        CGImageDestinationAddImage(destination, cgImage, options.isEmpty ? nil : options as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+    }
+
+    /// Composites the canvas onto an opaque white sRGB bitmap (for formats without alpha like JPEG).
+    private func makeFlattenedCGImage() -> CGImage? {
+        guard let fg = makeCGImage(),
+              let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              ) else {
+            return nil
+        }
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 1]) ?? NSColor.white.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.draw(fg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
+    }
+
+    /// Decodes an image source into an upright `CGImage`, applying any EXIF orientation metadata.
+    static func decodeOrientedCGImage(from source: CGImageSource) -> CGImage? {
+        guard let rawImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let rawOrientation = properties?[kCGImagePropertyOrientation] as? UInt32
+        let orientation = rawOrientation.flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
+        return orientCGImage(rawImage, orientation: orientation)
+    }
+
+    private static func orientCGImage(_ cgImage: CGImage, orientation: CGImagePropertyOrientation) -> CGImage? {
+        if orientation == .up {
+            return cgImage
+        }
+        let rawW = cgImage.width
+        let rawH = cgImage.height
+        let swapped = orientation == .left || orientation == .right
+            || orientation == .leftMirrored || orientation == .rightMirrored
+        let outW = swapped ? rawH : rawW
+        let outH = swapped ? rawW : rawH
+
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: outW * 4,
+            space: srgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return cgImage
+        }
+
+        let w = CGFloat(rawW)
+        let h = CGFloat(rawH)
+        switch orientation {
+        case .up:
+            break
+        case .upMirrored:
+            ctx.translateBy(x: w, y: 0)
+            ctx.scaleBy(x: -1, y: 1)
+        case .down:
+            ctx.translateBy(x: w, y: h)
+            ctx.rotate(by: .pi)
+        case .downMirrored:
+            ctx.translateBy(x: 0, y: h)
+            ctx.scaleBy(x: 1, y: -1)
+        case .leftMirrored:
+            ctx.translateBy(x: h, y: w)
+            ctx.rotate(by: .pi / 2)
+            ctx.scaleBy(x: -1, y: 1)
+        case .right:
+            ctx.translateBy(x: 0, y: w)
+            ctx.rotate(by: -.pi / 2)
+        case .rightMirrored:
+            ctx.rotate(by: -.pi / 2)
+            ctx.scaleBy(x: -1, y: 1)
+        case .left:
+            ctx.translateBy(x: h, y: 0)
+            ctx.rotate(by: .pi / 2)
+        }
+
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    /// Loads any supported image file (PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP, etc.)
+    /// with EXIF orientation applied and its alpha channel intact.
+    func loadImage(from url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = Self.decodeOrientedCGImage(from: source) else {
+            return false
+        }
+        return loadImage(cgImage: cgImage)
+    }
+
+    func loadImage(from data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = Self.decodeOrientedCGImage(from: source) else {
+            return false
+        }
+        return loadImage(cgImage: cgImage)
+    }
+
+    func loadImage(cgImage: CGImage) -> Bool {
         let newWidth = max(cgImage.width, 1)
         let newHeight = max(cgImage.height, 1)
         var newPixels = Self.makeFilledBuffer(width: newWidth, height: newHeight, background: .transparent)
@@ -679,6 +850,11 @@ final class BitmapCanvas {
         cachedImage = nil
         history.removeAll()
         return true
+    }
+
+    /// Loads an image file from disk (kept for source compatibility with `loadImage(from:)`).
+    func loadPNG(from url: URL) -> Bool {
+        loadImage(from: url)
     }
 
     // MARK: - Color Helpers

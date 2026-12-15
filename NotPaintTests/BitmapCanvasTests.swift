@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import NotPaint
 
@@ -287,5 +289,87 @@ final class BitmapCanvasTests: XCTestCase {
         let canvas = BitmapCanvas(width: 5, height: 5)
         XCTAssertFalse(canvas.loadPNG(from: url))
         XCTAssertEqual(canvas.width, 5)
+    }
+
+    func testJPEGRoundTripFlattensTransparencyOntoWhite() throws {
+        let source = BitmapCanvas(width: 8, height: 6, background: .transparent)
+        source.fillSolid(CGRect(x: 0, y: 0, width: 4, height: 6), red)
+        let data = try XCTUnwrap(source.imageData(for: .jpeg))
+
+        let imgSource = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(imgSource) as String?, UTType.jpeg.identifier)
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+
+        let loaded = BitmapCanvas(width: 1, height: 1, background: .black)
+        XCTAssertTrue(loaded.loadImage(from: url))
+        XCTAssertEqual(loaded.width, 8)
+        XCTAssertEqual(loaded.height, 6)
+        // Left half should remain red; transparent right half should have flattened to white.
+        XCTAssertGreaterThan(loaded.rgba(1, 3)[0], 200)
+        XCTAssertLessThan(loaded.rgba(1, 3)[1], 40)
+        XCTAssertGreaterThan(loaded.rgba(6, 3)[0], 230)
+        XCTAssertGreaterThan(loaded.rgba(6, 3)[1], 230)
+        XCTAssertGreaterThan(loaded.rgba(6, 3)[2], 230)
+        XCTAssertEqual(loaded.rgba(6, 3)[3], 255)
+    }
+
+    func testEXIFOrientationIsAppliedWhenLoadingJPEG() throws {
+        // 16×8 raw landscape image: solid black on the top-left 8×8 quadrant, white elsewhere.
+        let raw = BitmapCanvas(width: 16, height: 8, background: .white)
+        raw.fillSolid(CGRect(x: 0, y: 0, width: 8, height: 8), .black)
+        let rawImage = try XCTUnwrap(raw.makeCGImage())
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-exif-\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        )
+        // Orientation 6 (.right): rotate 90° CW -> 8×16 upright image, with the black block at the top.
+        let props: [CFString: Any] = [
+            kCGImagePropertyOrientation: CGImagePropertyOrientation.right.rawValue,
+            kCGImageDestinationLossyCompressionQuality: 1.0,
+        ]
+        CGImageDestinationAddImage(destination, rawImage, props as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+        let loaded = BitmapCanvas(width: 1, height: 1)
+        XCTAssertTrue(loaded.loadImage(from: url))
+        XCTAssertEqual(loaded.width, 8)
+        XCTAssertEqual(loaded.height, 16)
+        // Top half (y = 2) should be dark; bottom half (y = 13) should be white.
+        XCTAssertLessThan(loaded.rgba(4, 2)[0], 30)
+        XCTAssertGreaterThan(loaded.rgba(4, 13)[0], 225)
+    }
+
+    func testCanOpenFileAcceptsSupportedImagesAndRejectsNonImages() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-dir-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        XCTAssertFalse(BitmapCanvas.canOpenFile(at: dir))
+
+        for ext in ["jpg", "jpeg", "JPG", "png", "heic", "tiff", "gif", "bmp", "webp"] {
+            let fileURL = dir.appendingPathComponent("sample.\(ext)")
+            try Data().write(to: fileURL)
+            XCTAssertTrue(BitmapCanvas.canOpenFile(at: fileURL), "Expected .\(ext) to be accepted")
+        }
+
+        for ext in ["txt", "pdf", "svg", "json"] {
+            let fileURL = dir.appendingPathComponent("sample.\(ext)")
+            try Data().write(to: fileURL)
+            XCTAssertFalse(BitmapCanvas.canOpenFile(at: fileURL), "Expected .\(ext) to be rejected")
+        }
+    }
+
+    func testWritableTypeMatchesExtension() {
+        XCTAssertEqual(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.jpg")), .jpeg)
+        XCTAssertEqual(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.jpeg")), .jpeg)
+        XCTAssertEqual(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.png")), .png)
+        XCTAssertEqual(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.tiff")), .tiff)
+        XCTAssertNil(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.webp")))
     }
 }

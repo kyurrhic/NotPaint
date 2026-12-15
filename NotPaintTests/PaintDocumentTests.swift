@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import NotPaint
 
@@ -93,5 +95,71 @@ final class PaintDocumentTests: XCTestCase {
         doc.zoomOut()
         doc.zoomOut()
         XCTAssertEqual(doc.zoomScale, 0.5)
+    }
+
+    func testOpenJPGFileAndSavePreservesJPEGFormat() throws {
+        let source = BitmapCanvas(width: 6, height: 4, background: .white)
+        source.fillSolid(CGRect(x: 0, y: 0, width: 6, height: 4), .black)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-doc-\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try XCTUnwrap(source.imageData(for: .jpeg)).write(to: url)
+
+        XCTAssertTrue(doc.openImage(at: url, presentError: false))
+        XCTAssertEqual(doc.currentFileURL, url)
+        XCTAssertFalse(doc.hasUnsavedChanges)
+        XCTAssertEqual(doc.canvasWidth, 6)
+        XCTAssertEqual(doc.canvasHeight, 4)
+
+        doc.canvas.fillSolid(CGRect(x: 0, y: 0, width: 6, height: 4), .white)
+        doc.markCanvasDirty()
+        XCTAssertTrue(doc.save())
+        XCTAssertFalse(doc.hasUnsavedChanges)
+
+        let savedSource = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(savedSource) as String?, UTType.jpeg.identifier)
+    }
+
+    func testOpenDroppedImageDataUpdatesCanvasAndMarksDirty() throws {
+        let source = BitmapCanvas(width: 7, height: 5, background: .white)
+        let jpegData = try XCTUnwrap(source.imageData(for: .jpeg))
+
+        doc.currentFileURL = URL(fileURLWithPath: "/tmp/previous.png")
+        doc.hasUnsavedChanges = false
+
+        XCTAssertTrue(doc.openDroppedImage(data: jpegData, presentError: false))
+        XCTAssertNil(doc.currentFileURL)
+        XCTAssertTrue(doc.hasUnsavedChanges)
+        XCTAssertEqual(doc.canvasWidth, 7)
+        XCTAssertEqual(doc.canvasHeight, 5)
+    }
+
+    func testDragAcceptanceChecksImageFilesAndRawImages() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-drag-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let jpgURL = dir.appendingPathComponent("photo.jpg")
+        let txtURL = dir.appendingPathComponent("notes.txt")
+        try Data().write(to: jpgURL)
+        try Data("hello".utf8).write(to: txtURL)
+
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+
+        pb.clearContents()
+        pb.writeObjects([jpgURL as NSURL])
+        XCTAssertTrue(CanvasWorkspaceView.canAcceptDrag(from: pb))
+
+        pb.clearContents()
+        pb.writeObjects([txtURL as NSURL])
+        XCTAssertFalse(CanvasWorkspaceView.canAcceptDrag(from: pb))
+
+        pb.clearContents()
+        pb.setData(try XCTUnwrap(BitmapCanvas(width: 2, height: 2).pngData()), forType: .png)
+        XCTAssertTrue(CanvasWorkspaceView.canAcceptDrag(from: pb))
+
+        pb.clearContents()
+        pb.setString("just text", forType: .string)
+        XCTAssertFalse(CanvasWorkspaceView.canAcceptDrag(from: pb))
     }
 }

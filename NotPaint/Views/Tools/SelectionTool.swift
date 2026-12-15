@@ -48,4 +48,9 @@ final class SelectionTool: CanvasTool {
             }
         }
     }
+
+    func cancel() {
+        dragStart = nil
+        isMoving = false
+    }
 }

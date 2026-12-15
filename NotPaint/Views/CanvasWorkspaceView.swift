@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CanvasWorkspaceRepresentable: NSViewRepresentable {
     let document: PaintDocument
@@ -48,6 +49,12 @@ final class CanvasWorkspaceView: NSView {
     private let rulerCorner = RulerCornerView()
     private let horizontalRuler = RulerStripView(orientation: .horizontal)
     private let verticalRuler = RulerStripView(orientation: .vertical)
+    private let dropHighlight = DropHighlightView()
+    private let filePromiseQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
 
     private var showingRulers: Bool = false
     private var lastCanvasSize: CGSize = .zero
@@ -135,6 +142,20 @@ final class CanvasWorkspaceView: NSView {
         addSubview(rulerCorner)
         addSubview(horizontalRuler)
         addSubview(verticalRuler)
+        dropHighlight.isHidden = true
+        addSubview(dropHighlight)
+
+        var draggedTypes: [NSPasteboard.PasteboardType] = [
+            .fileURL,
+            .png,
+            .tiff,
+            NSPasteboard.PasteboardType(UTType.jpeg.identifier),
+            NSPasteboard.PasteboardType(UTType.heic.identifier),
+            NSPasteboard.PasteboardType(UTType.webP.identifier),
+            NSPasteboard.PasteboardType(UTType.image.identifier),
+        ]
+        draggedTypes.append(contentsOf: NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+        registerForDraggedTypes(draggedTypes)
     }
 
     override func layout() {
@@ -178,6 +199,7 @@ final class CanvasWorkspaceView: NSView {
             verticalRuler.isHidden = true
             scrollView.frame = bounds
         }
+        dropHighlight.frame = bounds
     }
 
     func sync(document: PaintDocument, zoomScale: CGFloat, showRulers: Bool, zoomToFitRequestID: Int) {
@@ -384,6 +406,165 @@ final class CanvasWorkspaceView: NSView {
         verticalRuler.canvasMargin = canvasMargin
         verticalRuler.canvasLength = document.canvasHeight
         verticalRuler.needsDisplay = true
+    }
+
+    // MARK: - Drag and Drop
+
+    private static let rawImagePasteboardTypes: [NSPasteboard.PasteboardType] = [
+        .png,
+        NSPasteboard.PasteboardType(UTType.jpeg.identifier),
+        .tiff,
+        NSPasteboard.PasteboardType(UTType.heic.identifier),
+        NSPasteboard.PasteboardType(UTType.webP.identifier),
+        NSPasteboard.PasteboardType(UTType.image.identifier),
+    ]
+
+    static func droppedFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        (pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+    }
+
+    static func imageFilePromiseReceiver(from pasteboard: NSPasteboard) -> NSFilePromiseReceiver? {
+        guard let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver] else {
+            return nil
+        }
+        return receivers.first { receiver in
+            receiver.fileTypes.contains { rawType in
+                guard let utType = UTType(rawType) else { return false }
+                return BitmapCanvas.supportedOpenTypes.contains { utType.conforms(to: $0) }
+            }
+        }
+    }
+
+    static func canAcceptDrag(from pasteboard: NSPasteboard) -> Bool {
+        let urls = droppedFileURLs(from: pasteboard)
+        if !urls.isEmpty {
+            return urls.contains { BitmapCanvas.canOpenFile(at: $0) }
+        }
+        if imageFilePromiseReceiver(from: pasteboard) != nil {
+            return true
+        }
+        if rawImagePasteboardTypes.contains(where: { pasteboard.availableType(from: [$0]) != nil }) {
+            return true
+        }
+        return NSImage.canInit(with: pasteboard)
+    }
+
+    private static func rawImageData(from pasteboard: NSPasteboard) -> Data? {
+        for type in rawImagePasteboardTypes {
+            if let data = pasteboard.data(forType: type), !data.isEmpty {
+                return data
+            }
+        }
+        return nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = Self.canAcceptDrag(from: sender.draggingPasteboard)
+        dropHighlight.isHidden = !accepted
+        return accepted ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropHighlight.isHidden ? [] : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        dropHighlight.isHidden = true
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        dropHighlight.isHidden = true
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        dropHighlight.isHidden = true
+        let pasteboard = sender.draggingPasteboard
+
+        let urls = Self.droppedFileURLs(from: pasteboard)
+        if !urls.isEmpty {
+            guard let url = urls.first(where: { BitmapCanvas.canOpenFile(at: $0) }) else { return false }
+            // Dispatch after returning so any Save confirmation alert doesn't block the drag source.
+            DispatchQueue.main.async { [weak self] in
+                self?.document.openImage(at: url)
+            }
+            return true
+        }
+
+        if let receiver = Self.imageFilePromiseReceiver(from: pasteboard) {
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("NotPaintDrop-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            } catch {
+                return false
+            }
+            receiver.receivePromisedFiles(atDestination: tempDir, options: [:], operationQueue: filePromiseQueue) { [weak self] fileURL, error in
+                defer { try? FileManager.default.removeItem(at: tempDir) }
+                guard error == nil, let data = try? Data(contentsOf: fileURL) else { return }
+                DispatchQueue.main.async {
+                    self?.document.openDroppedImage(data: data)
+                }
+            }
+            return true
+        }
+
+        if let data = Self.rawImageData(from: pasteboard) {
+            DispatchQueue.main.async { [weak self] in
+                self?.document.openDroppedImage(data: data)
+            }
+            return true
+        }
+
+        if let nsImage = NSImage(pasteboard: pasteboard),
+           let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            DispatchQueue.main.async { [weak self] in
+                self?.document.openDroppedImage(cgImage: cgImage)
+            }
+            return true
+        }
+
+        return false
+    }
+}
+
+private final class DropHighlightView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let accent = NSColor.controlAccentColor
+        accent.withAlphaComponent(0.08).setFill()
+        bounds.fill()
+
+        let inset = bounds.insetBy(dx: 4, dy: 4)
+        let border = NSBezierPath(roundedRect: inset, xRadius: 8, yRadius: 8)
+        border.lineWidth = 3
+        accent.withAlphaComponent(0.85).setStroke()
+        border.stroke()
+
+        let label = "Drop image to open" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+            .foregroundColor: NSColor.white,
+        ]
+        let textSize = label.size(withAttributes: attributes)
+        let pillWidth = textSize.width + 28
+        let pillHeight = textSize.height + 14
+        let pillRect = CGRect(
+            x: (bounds.width - pillWidth) / 2,
+            y: (bounds.height - pillHeight) / 2,
+            width: pillWidth,
+            height: pillHeight
+        )
+        accent.withAlphaComponent(0.92).setFill()
+        NSBezierPath(roundedRect: pillRect, xRadius: 8, yRadius: 8).fill()
+        label.draw(
+            at: CGPoint(x: pillRect.minX + 14, y: pillRect.minY + 7),
+            withAttributes: attributes
+        )
     }
 }
 

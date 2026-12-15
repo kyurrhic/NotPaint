@@ -445,11 +445,16 @@ final class PaintDocument {
     private func readImageFromPasteboard() -> CGImage? {
         let pasteboard = NSPasteboard.general
 
-        // 1. Prefer raw PNG or TIFF data to preserve exact pixel dimensions (including Retina screenshots).
-        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+        // 1. Prefer raw PNG, TIFF, or JPEG data to preserve exact pixel dimensions (including Retina screenshots).
+        let rawTypes: [NSPasteboard.PasteboardType] = [
+            .png,
+            .tiff,
+            NSPasteboard.PasteboardType(UTType.jpeg.identifier),
+        ]
+        for type in rawTypes {
             if let data = pasteboard.data(forType: type),
                let source = CGImageSourceCreateWithData(data as CFData, nil),
-               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+               let cgImage = BitmapCanvas.decodeOrientedCGImage(from: source) {
                 return cgImage
             }
         }
@@ -467,7 +472,7 @@ final class PaintDocument {
         ) as? [URL] {
             for url in urls {
                 if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                   let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                   let cgImage = BitmapCanvas.decodeOrientedCGImage(from: source) {
                     return cgImage
                 }
             }
@@ -488,32 +493,83 @@ final class PaintDocument {
         canvasRevision &+= 1
     }
 
-    func openPNG() {
+    func openImage() {
         guard confirmSaveOrDiscardIfNeeded() else { return }
 
         let panel = NSOpenPanel()
-        panel.title = "Open PNG Image"
-        panel.allowedContentTypes = [.png]
+        panel.title = "Open Image"
+        panel.allowedContentTypes = BitmapCanvas.supportedOpenTypes
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        loadImageFile(at: url, presentError: true)
+    }
 
+    @discardableResult
+    func openImage(at url: URL, presentError: Bool = true) -> Bool {
+        guard confirmSaveOrDiscardIfNeeded() else { return false }
+        return loadImageFile(at: url, presentError: presentError)
+    }
+
+    @discardableResult
+    func openDroppedImage(data: Data, presentError: Bool = true) -> Bool {
+        guard confirmSaveOrDiscardIfNeeded() else { return false }
+        guard canvas.loadImage(from: data) else {
+            if presentError {
+                showErrorAlert(title: "Could Not Open Image", message: "The dropped image could not be read.")
+            }
+            return false
+        }
         selectionRect = nil
         floatingSelection = nil
-        if canvas.loadPNG(from: url) {
+        currentFileURL = nil
+        hasUnsavedChanges = true
+        canvasRevision &+= 1
+        return true
+    }
+
+    @discardableResult
+    func openDroppedImage(cgImage: CGImage, presentError: Bool = true) -> Bool {
+        guard confirmSaveOrDiscardIfNeeded() else { return false }
+        guard canvas.loadImage(cgImage: cgImage) else {
+            if presentError {
+                showErrorAlert(title: "Could Not Open Image", message: "The dropped image could not be read.")
+            }
+            return false
+        }
+        selectionRect = nil
+        floatingSelection = nil
+        currentFileURL = nil
+        hasUnsavedChanges = true
+        canvasRevision &+= 1
+        return true
+    }
+
+    @discardableResult
+    private func loadImageFile(at url: URL, presentError: Bool) -> Bool {
+        if canvas.loadImage(from: url) {
+            selectionRect = nil
+            floatingSelection = nil
             currentFileURL = url
             hasUnsavedChanges = false
             canvasRevision &+= 1
+            return true
         } else {
-            showErrorAlert(title: "Could Not Open File", message: "The selected file could not be read as a PNG image.")
+            if presentError {
+                showErrorAlert(
+                    title: "Could Not Open File",
+                    message: "“\(url.lastPathComponent)” could not be read as a supported image."
+                )
+            }
+            return false
         }
     }
 
     @discardableResult
     func save() -> Bool {
-        if let url = currentFileURL {
-            return writePNG(to: url)
+        if let url = currentFileURL, BitmapCanvas.writableType(for: url) != nil {
+            return writeImage(to: url)
         } else {
             return saveAs()
         }
@@ -522,13 +578,22 @@ final class PaintDocument {
     @discardableResult
     func saveAs() -> Bool {
         let panel = NSSavePanel()
-        panel.title = "Save PNG Image"
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = currentFileURL?.lastPathComponent ?? "Untitled.png"
+        panel.title = "Save Image"
+        panel.allowedContentTypes = BitmapCanvas.supportedSaveTypes
+        if let current = currentFileURL {
+            if BitmapCanvas.writableType(for: current) != nil {
+                panel.nameFieldStringValue = current.lastPathComponent
+            } else {
+                let base = current.deletingPathExtension().lastPathComponent
+                panel.nameFieldStringValue = "\(base).png"
+            }
+        } else {
+            panel.nameFieldStringValue = "Untitled.png"
+        }
         panel.canCreateDirectories = true
 
         guard panel.runModal() == .OK, let url = panel.url else { return false }
-        return writePNG(to: url)
+        return writeImage(to: url)
     }
 
     /// Prompts Save / Cancel / Don't Save when there are unsaved changes.
@@ -555,10 +620,14 @@ final class PaintDocument {
     }
 
     @discardableResult
-    private func writePNG(to url: URL) -> Bool {
+    func writeImage(to url: URL, presentError: Bool = true) -> Bool {
         commitSelectionIfNeeded()
-        guard let data = canvas.pngData() else {
-            showErrorAlert(title: "Save Failed", message: "Could not encode the canvas as PNG data.")
+        let type = BitmapCanvas.writableType(for: url) ?? .png
+        guard let data = canvas.imageData(for: type) else {
+            if presentError {
+                let formatName = type.preferredFilenameExtension?.uppercased() ?? "image"
+                showErrorAlert(title: "Save Failed", message: "Could not encode the canvas as \(formatName) data.")
+            }
             return false
         }
 
@@ -568,7 +637,9 @@ final class PaintDocument {
             hasUnsavedChanges = false
             return true
         } catch {
-            showErrorAlert(title: "Save Failed", message: error.localizedDescription)
+            if presentError {
+                showErrorAlert(title: "Save Failed", message: error.localizedDescription)
+            }
             return false
         }
     }

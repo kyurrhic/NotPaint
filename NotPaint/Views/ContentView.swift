@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Bindable var document: PaintDocument
@@ -26,6 +27,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if document.showToolbar {
                 topRibbon
+                    .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: handleDrop(providers:))
                 Divider()
             }
 
@@ -43,6 +45,7 @@ struct ContentView: View {
                 // Separate view so cursor-position updates only re-render the status bar,
                 // not the whole window (which would force a full canvas redraw per mouse move).
                 StatusBarView(document: document)
+                    .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: handleDrop(providers:))
             }
         }
         .frame(minWidth: 1120, minHeight: 600)
@@ -61,6 +64,44 @@ struct ContentView: View {
                 commitBrushSizeText()
             }
         }
+    }
+
+    private func handleDrop(providers: [NSItemProvider]) -> Bool {
+        if let fileProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) {
+            fileProvider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let url: URL?
+                if let data = item as? Data {
+                    url = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let directURL = item as? URL {
+                    url = directURL
+                } else if let nsURL = item as? NSURL {
+                    url = nsURL as URL
+                } else {
+                    url = nil
+                }
+                guard let url, BitmapCanvas.canOpenFile(at: url) else { return }
+                DispatchQueue.main.async {
+                    document.openImage(at: url)
+                }
+            }
+            return true
+        }
+
+        if let imageProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+            let preferredID = BitmapCanvas.supportedOpenTypes
+                .map(\.identifier)
+                .first(where: { imageProvider.hasItemConformingToTypeIdentifier($0) })
+                ?? UTType.image.identifier
+            imageProvider.loadDataRepresentation(forTypeIdentifier: preferredID) { data, _ in
+                guard let data, !data.isEmpty else { return }
+                DispatchQueue.main.async {
+                    document.openDroppedImage(data: data)
+                }
+            }
+            return true
+        }
+
+        return false
     }
 
     private func commitBrushSizeText() {

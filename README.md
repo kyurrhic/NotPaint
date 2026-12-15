@@ -8,7 +8,7 @@ A simple, native macOS bitmap paint application inspired by classic Microsoft Pa
 - **Bitmap canvas** (RGBA8 pixel buffer, crisp non-antialiased classic paint rendering, with configurable default background: **White**, **Black**, or **Transparent**)
 - **Canvas resizing:** Drag classic Paint-style handles on the right edge, bottom edge, or bottom-right corner with a live dashed outline and pixel size preview (anchored at top-left, fills new space with the canvas background, up to `16384 × 16384` px, fully undoable)
 - **Drawing tools:**
-  - Rectangular Selection (drag to select, move, arrow-nudge, `⌘A` Select All, `⌘X`/`⌘C`/`⌘V` Cut/Copy/Paste as movable selection, Delete, Crop to Selection)
+  - Rectangular Selection (drag to select, move, arrow-nudge, `Esc` to deselect, `⌘A` Select All, `⌘X`/`⌘C`/`⌘V` Cut/Copy/Paste as movable selection, Delete, Crop to Selection)
   - Canvas resizing: drag the handles on the canvas's right edge, bottom edge or bottom-right corner (undoable; new area uses the background color)
   - Freehand Pencil / Brush
   - Eraser
@@ -25,10 +25,11 @@ A simple, native macOS bitmap paint application inspired by classic Microsoft Pa
   - Smooth cursor-anchored trackpad pinch-to-zoom, bottom-right status bar zoom slider (`12.5%`–`800%`), **Fit / Zoom to Canvas** (`⇧⌘0`), and View menu (`⌘+`, `⌘-`, `⌘0`)
   - Sticky pixel Rulers (`⌘R`), Gridlines (`⌘G`), Status Bar, and Toolbar toggles in the View menu
 - **Undo / Redo** (up to 30 levels within a 512 MB budget, storing only changed pixels; `⌘Z` / `⇧⌘Z`)
-- **PNG file support:**
+- **Image file & drag-and-drop support:**
   - New (`⌘N`)
-  - Open PNG (`⌘O`)
-  - Save (`⌘S`) and Save As PNG (`⇧⌘S`)
+  - Open (`⌘O`) PNG, JPEG/JPG, HEIC/HEIF, TIFF, GIF, BMP, WebP, ICO, and ICNS (with EXIF orientation support)
+  - Drag and drop image files or images from browsers/apps directly into the window or onto the Dock icon (and Finder **Open With**)
+  - Save (`⌘S`) and Save As (`⇧⌘S`) as PNG, JPEG, TIFF, BMP, GIF, or HEIC
 
 ## Requirements
 

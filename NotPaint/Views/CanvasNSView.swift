@@ -249,7 +249,43 @@ final class CanvasNSView: NSView {
         needsDisplay = true
     }
 
+    private func isPlainEscape(_ event: NSEvent) -> Bool {
+        event.keyCode == 53
+            && event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+    }
+
+    @discardableResult
+    private func deselectIfNeeded() -> Bool {
+        guard document.hasSelection else { return false }
+        if let selectionTool = activeTool as? SelectionTool {
+            selectionTool.cancel()
+            activeTool = nil
+        }
+        document.commitSelectionIfNeeded()
+        needsDisplay = true
+        return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isPlainEscape(event),
+           window?.attachedSheet == nil,
+           (NSApp.keyWindow == nil || NSApp.keyWindow === window),
+           !(window?.firstResponder is NSTextView),
+           deselectIfNeeded() {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        _ = deselectIfNeeded()
+    }
+
     override func keyDown(with event: NSEvent) {
+        if isPlainEscape(event), deselectIfNeeded() {
+            return
+        }
+
         guard document.hasSelection else {
             super.keyDown(with: event)
             return
@@ -259,8 +295,6 @@ final class CanvasNSView: NSView {
         switch event.keyCode {
         case 51, 117: // Delete / Forward Delete
             document.deleteSelection()
-        case 53: // Escape
-            document.commitSelectionIfNeeded()
         case 123: // Left arrow
             document.nudgeSelection(dx: -step, dy: 0)
         case 124: // Right arrow
