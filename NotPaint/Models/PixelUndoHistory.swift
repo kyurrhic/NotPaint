@@ -49,7 +49,20 @@ struct PixelUndoHistory {
         compactTop(width: width, height: height, pixels: pixels)
         undoStack.append(.full(width: width, height: height, pixels: pixels))
         redoStack.removeAll()
-        trim()
+        trim(evictRedoFirst: false)
+    }
+
+    /// Compacts the newest undo step against the post-mutation canvas pixels so large canvases
+    /// don't retain a full uncompressed snapshot between edits.
+    mutating func compactLatest(width: Int, height: Int, pixels: [UInt8]) {
+        compactTop(width: width, height: height, pixels: pixels)
+        trim(evictRedoFirst: false)
+    }
+
+    /// Drops the newest undo step without applying it (e.g. when a tentative edit is cancelled
+    /// without changing the canvas).
+    mutating func discardLatest() {
+        _ = undoStack.popLast()
     }
 
     /// Restores the previous step into the given canvas state. Returns false if there is none.
@@ -57,7 +70,7 @@ struct PixelUndoHistory {
         guard let entry = undoStack.popLast() else { return false }
         let inverse = Self.apply(entry, width: &width, height: &height, pixels: &pixels)
         redoStack.append(inverse)
-        trim()
+        trim(evictRedoFirst: true)
         return true
     }
 
@@ -66,7 +79,7 @@ struct PixelUndoHistory {
         guard let entry = redoStack.popLast() else { return false }
         let inverse = Self.apply(entry, width: &width, height: &height, pixels: &pixels)
         undoStack.append(inverse)
-        trim()
+        trim(evictRedoFirst: false)
         return true
     }
 
@@ -78,17 +91,44 @@ struct PixelUndoHistory {
         undoStack[undoStack.count - 1] = Self.patch(of: before, comparedTo: pixels, width: w, height: h)
     }
 
-    private mutating func trim() {
+    private mutating func trim(evictRedoFirst: Bool) {
         while undoStack.count > maxLevels {
             undoStack.removeFirst()
         }
-        // Drop the oldest steps until we are within budget, but always keep the newest step
-        // so the last action can still be undone even on a huge canvas.
-        while byteCount > byteBudget, undoStack.count > 1 {
-            undoStack.removeFirst()
+
+        // If the newest undo entry is a pending uncompacted `.full` snapshot that alone exceeds
+        // `byteBudget` (e.g. a 12k+ canvas), budget the remaining entries separately so older
+        // compacted patches aren't wiped out before this step gets compacted.
+        let pendingOversizedFull: Bool
+        if case .full = undoStack.last, let lastBytes = undoStack.last?.byteCount, lastBytes > byteBudget {
+            pendingOversizedFull = true
+        } else {
+            pendingOversizedFull = false
         }
-        while byteCount > byteBudget, !redoStack.isEmpty, undoStack.count + redoStack.count > 1 {
-            redoStack.removeFirst()
+
+        func budgetedByteCount() -> Int {
+            if pendingOversizedFull, let lastBytes = undoStack.last?.byteCount {
+                return byteCount - lastBytes
+            }
+            return byteCount
+        }
+
+        if evictRedoFirst {
+            while budgetedByteCount() > byteBudget, !redoStack.isEmpty, undoStack.count + redoStack.count > 1 {
+                redoStack.removeFirst()
+            }
+            while budgetedByteCount() > byteBudget, undoStack.count > 1 {
+                undoStack.removeFirst()
+            }
+        } else {
+            // Drop the oldest steps until we are within budget, always keeping the newest step
+            // so the last action can still be undone even on a huge canvas.
+            while budgetedByteCount() > byteBudget, undoStack.count > 1 {
+                undoStack.removeFirst()
+            }
+            while budgetedByteCount() > byteBudget, !redoStack.isEmpty, undoStack.count + redoStack.count > 1 {
+                redoStack.removeFirst()
+            }
         }
     }
 
@@ -135,26 +175,34 @@ struct PixelUndoHistory {
         width: Int,
         height: Int
     ) -> (x: Int, y: Int, width: Int, height: Int)? {
+        guard width > 0, height > 0 else { return nil }
         precondition(a.count == b.count && a.count == width * height * 4)
         let rowBytes = width * 4
         var minX = width, maxX = -1, minY = height, maxY = -1
 
         a.withUnsafeBytes { ra in
             b.withUnsafeBytes { rb in
-                let pa = ra.bindMemory(to: UInt32.self)
-                let pb = rb.bindMemory(to: UInt32.self)
+                guard let baseA = ra.baseAddress, let baseB = rb.baseAddress else { return }
                 for y in 0..<height {
-                    let rowStart = y * width
+                    let rowByteOffset = y * rowBytes
                     // Fast path: identical rows are skipped with a single memcmp.
-                    if memcmp(ra.baseAddress! + y * rowBytes, rb.baseAddress! + y * rowBytes, rowBytes) == 0 {
+                    if memcmp(baseA + rowByteOffset, baseB + rowByteOffset, rowBytes) == 0 {
                         continue
                     }
                     minY = min(minY, y)
                     maxY = y
                     var left = 0
-                    while left < width && pa[rowStart + left] == pb[rowStart + left] { left += 1 }
+                    while left < width,
+                          ra.loadUnaligned(fromByteOffset: rowByteOffset + left * 4, as: UInt32.self)
+                            == rb.loadUnaligned(fromByteOffset: rowByteOffset + left * 4, as: UInt32.self) {
+                        left += 1
+                    }
                     var right = width - 1
-                    while right > left && pa[rowStart + right] == pb[rowStart + right] { right -= 1 }
+                    while right > left,
+                          ra.loadUnaligned(fromByteOffset: rowByteOffset + right * 4, as: UInt32.self)
+                            == rb.loadUnaligned(fromByteOffset: rowByteOffset + right * 4, as: UInt32.self) {
+                        right -= 1
+                    }
                     minX = min(minX, left)
                     maxX = max(maxX, right)
                 }

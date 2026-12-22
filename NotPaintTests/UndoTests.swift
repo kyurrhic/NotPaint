@@ -134,4 +134,30 @@ final class UndoTests: XCTestCase {
         canvas.reset(width: 4, height: 4)
         XCTAssertFalse(canvas.canUndo)
     }
+
+    func testOversizedPendingSnapshotDoesNotEvictOlderCompactedPatches() {
+        // Canvas is 64 bytes (> budget of 40 bytes), but each edit only changes 1 pixel (4 bytes).
+        var history = PixelUndoHistory(maxLevels: 30, byteBudget: 40)
+        var width = 4, height = 4
+        var pixels = [UInt8](repeating: 255, count: 64)
+
+        for i in 0..<5 {
+            history.record(width: width, height: height, pixels: pixels)
+            pixels[i * 4] = UInt8(i)
+            history.compactLatest(width: width, height: height, pixels: pixels)
+        }
+        // All 5 compacted 4-byte patches (20 bytes total) should survive within the 40-byte budget.
+        XCTAssertEqual(history.undoStack.count, 5)
+        XCTAssertEqual(history.byteCount, 20)
+
+        var stepsUndone = 0
+        while history.undo(width: &width, height: &height, pixels: &pixels) {
+            stepsUndone += 1
+        }
+        XCTAssertEqual(stepsUndone, 5)
+    }
+
+    func testDiffBoundsHandlesZeroDimensionsSafely() {
+        XCTAssertNil(PixelUndoHistory.diffBounds([], [], width: 0, height: 0))
+    }
 }

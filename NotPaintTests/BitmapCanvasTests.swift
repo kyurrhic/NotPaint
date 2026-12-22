@@ -372,4 +372,43 @@ final class BitmapCanvasTests: XCTestCase {
         XCTAssertEqual(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.tiff")), .tiff)
         XCTAssertNil(BitmapCanvas.writableType(for: URL(fileURLWithPath: "/tmp/a.webp")))
     }
+
+    func testTransformsWithEmptyOrOffCanvasRectDoNotMutateCanvas() {
+        let canvas = BitmapCanvas(width: 6, height: 6, background: .white)
+        canvas.fillSolid(CGRect(x: 0, y: 0, width: 2, height: 2), .black)
+        let before = canvas.allPixels
+
+        canvas.invertColors(in: CGRect(x: 3, y: 3, width: 0, height: 0))
+        canvas.invertColors(in: CGRect(x: 20, y: 20, width: 4, height: 4))
+        canvas.flipHorizontal(in: CGRect(x: 20, y: 20, width: 4, height: 4))
+        canvas.flipVertical(in: CGRect(x: -10, y: -10, width: 4, height: 4))
+
+        XCTAssertEqual(canvas.allPixels, before)
+        XCTAssertFalse(canvas.canUndo)
+    }
+
+    func testInvertClampsOutOfRangePremultipliedChannelWithoutUnderflow() {
+        var region = BitmapCanvas.PixelRegion(width: 1, height: 1, pixels: [200, 50, 100, 100])
+        BitmapCanvas.invertColors(in: &region)
+        XCTAssertEqual(region.pixels, [0, 50, 0, 100])
+    }
+
+    func testCanOpenFileResolvesSymlinks() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notpaint-sym-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let target = dir.appendingPathComponent("real.png")
+        try XCTUnwrap(BitmapCanvas(width: 2, height: 2).pngData()).write(to: target)
+        let link = dir.appendingPathComponent("alias-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        XCTAssertTrue(BitmapCanvas.canOpenFile(at: link))
+    }
+
+    func testExpandClampsToMaxDimension() {
+        XCTAssertFalse(BitmapCanvas.isValidSize(width: 0, height: 10))
+        XCTAssertFalse(BitmapCanvas.isValidSize(width: BitmapCanvas.maxDimension + 1, height: 10))
+        XCTAssertTrue(BitmapCanvas.isValidSize(width: BitmapCanvas.maxDimension, height: 1))
+    }
 }

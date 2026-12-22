@@ -10,10 +10,14 @@ struct WindowCloseGuard: NSViewRepresentable {
 
     final class GuardView: NSView {
         private let proxy = CloseConfirmingDelegate()
+        private weak var guardedWindow: NSWindow?
         private var keyObserver: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if guardedWindow !== window {
+                restoreOriginalDelegate()
+            }
             installIfNeeded()
             if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
             keyObserver = nil
@@ -30,12 +34,37 @@ struct WindowCloseGuard: NSViewRepresentable {
 
         func installIfNeeded() {
             guard let window, window.delegate !== proxy else { return }
+            // Guard against any forwarding cycle if another wrapper already points to `proxy`.
+            if let existing = window.delegate as? CloseConfirmingDelegate, existing === proxy {
+                return
+            }
             proxy.original = window.delegate
             window.delegate = proxy
+            guardedWindow = window
+        }
+
+        private func restoreOriginalDelegate() {
+            if let guardedWindow, guardedWindow.delegate === proxy {
+                guardedWindow.delegate = proxy.original
+            }
+            guardedWindow = nil
         }
 
         deinit {
             if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+            let win = guardedWindow
+            let p = proxy
+            if Thread.isMainThread {
+                if let win, win.delegate === p {
+                    win.delegate = p.original
+                }
+            } else {
+                DispatchQueue.main.async {
+                    if let win, win.delegate === p {
+                        win.delegate = p.original
+                    }
+                }
+            }
         }
     }
 }

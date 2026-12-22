@@ -20,6 +20,34 @@ struct ShapeSpec {
     var lineWidth: CGFloat
     var fillMode: ShapeFillMode
 
+    /// Whether `draw(in:)` will actually paint any pixels (filters out zero-size clicks on rectangles/ellipses).
+    var isDrawable: Bool {
+        switch geometry {
+        case .line:
+            return true
+        case let .rectangle(rect), let .ellipse(rect):
+            let r = rect.standardized
+            return r.width >= 0.5 || r.height >= 0.5
+        }
+    }
+
+    /// Bounding rectangle in canvas pixels covering the drawn shape (including stroke width).
+    var pixelBounds: CGRect {
+        let pad = ceil(max(lineWidth, 1) * 0.5) + 2
+        switch geometry {
+        case let .line(from, to):
+            let r = CGRect(
+                x: min(from.x, to.x),
+                y: min(from.y, to.y),
+                width: abs(to.x - from.x),
+                height: abs(to.y - from.y)
+            )
+            return r.insetBy(dx: -pad, dy: -pad).integral
+        case let .rectangle(rect), let .ellipse(rect):
+            return rect.standardized.insetBy(dx: -pad, dy: -pad).integral
+        }
+    }
+
     /// Draws with antialiasing off in the context's current coordinate space
     /// (canvas pixels, top-left origin).
     func draw(in ctx: CGContext) {

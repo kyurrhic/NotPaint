@@ -16,6 +16,8 @@ final class ShapeTool: CanvasTool {
     private var isShiftPressed = false
     private var isSecondary = false
 
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
     init(kind: Kind) {
         self.kind = kind
     }
@@ -35,25 +37,61 @@ final class ShapeTool: CanvasTool {
     func pointerUp(_ event: PointerEvent, document: PaintDocument) {
         current = event.point
         isShiftPressed = event.isShiftPressed
-        if let shape = currentShape(document: document) {
+        if let shape = currentShape(document: document), shape.isDrawable {
             document.canvas.pushUndoSnapshot()
             document.canvas.draw(shape)
+            document.canvas.commitUndoSnapshot()
             document.markCanvasDirty()
         }
         start = nil
         current = nil
     }
 
+    func flagsChanged(isShiftPressed: Bool, document: PaintDocument) {
+        self.isShiftPressed = isShiftPressed
+    }
+
+    func cancel(document: PaintDocument) {
+        start = nil
+        current = nil
+    }
+
     func drawOverlay(in ctx: CGContext, scale: CGFloat, document: PaintDocument) {
-        guard let shape = currentShape(document: document) else { return }
-        ctx.saveGState()
-        ctx.scaleBy(x: scale, y: scale)
-        shape.draw(in: ctx)
-        ctx.restoreGState()
+        guard let shape = currentShape(document: document), shape.isDrawable else { return }
+
+        let canvasRect = CGRect(x: 0, y: 0, width: document.canvasWidth, height: document.canvasHeight)
+        let bounds = shape.pixelBounds.intersection(canvasRect).integral
+        guard !bounds.isNull, !bounds.isEmpty else { return }
+
+        let bw = Int(bounds.width)
+        let bh = Int(bounds.height)
+
+        // Rasterize at 1× canvas pixel resolution using the exact same CGContext configuration as
+        // BitmapCanvas so the live preview matches the committed pixels identically at any zoom.
+        if bw > 0, bh > 0, bw * bh <= 4096 * 4096,
+           let previewImage = Self.rasterizePreview(shape, in: bounds) {
+            let dstRect = CGRect(
+                x: bounds.origin.x * scale,
+                y: bounds.origin.y * scale,
+                width: bounds.width * scale,
+                height: bounds.height * scale
+            )
+            ctx.saveGState()
+            ctx.interpolationQuality = .none
+            ctx.translateBy(x: dstRect.origin.x, y: dstRect.origin.y + dstRect.height)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(previewImage, in: CGRect(origin: .zero, size: dstRect.size))
+            ctx.restoreGState()
+        } else {
+            ctx.saveGState()
+            ctx.scaleBy(x: scale, y: scale)
+            shape.draw(in: ctx)
+            ctx.restoreGState()
+        }
     }
 
     /// The shape being dragged out, or nil when no drag is in progress.
-    private func currentShape(document: PaintDocument) -> ShapeSpec? {
+    func currentShape(document: PaintDocument) -> ShapeSpec? {
         guard let start, let current else { return nil }
         let end = Self.constrain(kind, from: start, to: current, shift: isShiftPressed)
         let geometry: ShapeSpec.Geometry
@@ -69,6 +107,26 @@ final class ShapeTool: CanvasTool {
             lineWidth: document.brushSize,
             fillMode: kind == .line ? .outline : document.shapeFillMode
         )
+    }
+
+    private static func rasterizePreview(_ shape: ShapeSpec, in bounds: CGRect) -> CGImage? {
+        let bw = Int(bounds.width)
+        let bh = Int(bounds.height)
+        guard let ctx = CGContext(
+            data: nil,
+            width: bw,
+            height: bh,
+            bitsPerComponent: 8,
+            bytesPerRow: bw * 4,
+            space: srgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.translateBy(x: 0, y: CGFloat(bh))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
+        shape.draw(in: ctx)
+        return ctx.makeImage()
     }
 
     static func rect(_ a: CGPoint, _ b: CGPoint) -> CGRect {

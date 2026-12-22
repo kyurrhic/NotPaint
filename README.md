@@ -9,8 +9,7 @@ A simple, native macOS bitmap paint application inspired by classic Microsoft Pa
 - **Canvas resizing:** Drag classic Paint-style handles on the right edge, bottom edge, or bottom-right corner with a live dashed outline and pixel size preview (anchored at top-left, fills new space with the canvas background, up to `16384 × 16384` px, fully undoable)
 - **Drawing tools:**
   - Rectangular Selection (drag to select, move, arrow-nudge, `Esc` to deselect, `⌘A` Select All, `⌘X`/`⌘C`/`⌘V` Cut/Copy/Paste as movable selection, Delete, Crop to Selection)
-  - Canvas resizing: drag the handles on the canvas's right edge, bottom edge or bottom-right corner (undoable; new area uses the background color)
-  - Freehand Pencil / Brush
+  - Freehand Pencil / Brush (with optional ibisPaint-style real-time **Smooth** brush stabilizer, levels 1–10)
   - Eraser
   - Straight Line (hold `Shift` to snap to 45° angles)
   - Rectangle (`Outline`, `Outline 1 + Fill 2`, `Outline 2 + Fill 1`, `Solid Fill`; hold `Shift` for a square)
@@ -22,7 +21,7 @@ A simple, native macOS bitmap paint application inspired by classic Microsoft Pa
 - **Clipboard Copy / Paste** (`⌘C` / `⌘V`) — pasting an image larger than the canvas automatically expands the canvas to fit
 - **Inversion & flip options (Edit menu):** Invert Colors (`⇧⌘I`), Flip Horizontal, and Flip Vertical — applies to the active selection or the full canvas
 - **Classic View controls:**
-  - Smooth cursor-anchored trackpad pinch-to-zoom, bottom-right status bar zoom slider (`12.5%`–`800%`), **Fit / Zoom to Canvas** (`⇧⌘0`), and View menu (`⌘+`, `⌘-`, `⌘0`)
+  - Smooth cursor-anchored trackpad pinch-to-zoom, bottom-right status bar zoom slider (`12.5%`–`800%`), **Fit / Zoom to Canvas** (`⇧⌘0`), and View menu (`⌘=`, `⌘-`, `⌘0`)
   - Sticky pixel Rulers (`⌘R`), Gridlines (`⌘G`), Status Bar, and Toolbar toggles in the View menu
 - **Undo / Redo** (up to 30 levels within a 512 MB budget, storing only changed pixels; `⌘Z` / `⇧⌘Z`)
 - **Image file & drag-and-drop support:**
@@ -74,7 +73,6 @@ NotPaint/
 │   ├── CanvasWorkspaceView.swift  # Scroll view, cursor-anchored zoom, ruler layout
 │   ├── CanvasResizeHandles.swift  # Edge/corner canvas resize grips and live dimension preview
 │   ├── RulerViews.swift           # Sticky pixel rulers
-│   ├── CanvasResizeHandles.swift  # Canvas resize grips and size preview
 │   ├── CanvasNSView.swift         # Bitmap rendering and mouse/keyboard routing
 │   ├── WindowCloseGuard.swift     # Save prompt when the window is closed
 │   └── Tools/                     # One handler per tool (selection, freehand, shapes, fill, picker)

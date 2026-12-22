@@ -9,6 +9,7 @@ struct CanvasWorkspaceRepresentable: NSViewRepresentable {
     let showGridlines: Bool
     let showRulers: Bool
     let zoomToFitRequestID: Int
+    let cancelInteractionID: Int
 
     func makeNSView(context: Context) -> CanvasWorkspaceView {
         CanvasWorkspaceView(document: document)
@@ -19,7 +20,8 @@ struct CanvasWorkspaceRepresentable: NSViewRepresentable {
             document: document,
             zoomScale: zoomScale,
             showRulers: showRulers,
-            zoomToFitRequestID: zoomToFitRequestID
+            zoomToFitRequestID: zoomToFitRequestID,
+            cancelInteractionID: cancelInteractionID
         )
     }
 }
@@ -29,7 +31,7 @@ struct CanvasWorkspaceRepresentable: NSViewRepresentable {
 final class CanvasWorkspaceView: NSView {
     private let canvasMargin: CGFloat = 20
     private let horizontalRulerHeight: CGFloat = 20
-    private let verticalRulerWidth: CGFloat = 24
+    private let verticalRulerWidth: CGFloat = 34
 
     private(set) var document: PaintDocument
     private(set) var currentScale: CGFloat
@@ -59,6 +61,7 @@ final class CanvasWorkspaceView: NSView {
     private var showingRulers: Bool = false
     private var lastCanvasSize: CGSize = .zero
     private var lastZoomToFitRequestID: Int = 0
+    private var lastCancelInteractionID: Int = 0
 
     override var isFlipped: Bool { true }
 
@@ -92,8 +95,6 @@ final class CanvasWorkspaceView: NSView {
             self?.handleTrackpadMagnify(event)
         }
 
-        documentContainer.wantsLayer = true
-        documentContainer.layer?.backgroundColor = NSColor.clear.cgColor
         documentContainer.onBackgroundClick = { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(self.canvasView)
@@ -105,26 +106,24 @@ final class CanvasWorkspaceView: NSView {
 
         canvasView.wantsLayer = true
         canvasView.layer?.backgroundColor = NSColor.clear.cgColor
-        canvasView.layer?.borderColor = NSColor.black.withAlphaComponent(0.25).cgColor
+        canvasView.layer?.borderColor = NSColor.black.withAlphaComponent(0.28).cgColor
         canvasView.layer?.borderWidth = 1.0
-        canvasView.shadow = {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-            shadow.shadowBlurRadius = 4
-            shadow.shadowOffset = NSSize(width: 1, height: -2)
-            return shadow
-        }()
         canvasView.onCursorMoved = { [weak self] point in
-            self?.horizontalRuler.cursorCoord = point?.x
-            self?.verticalRuler.cursorCoord = point?.y
-            self?.horizontalRuler.needsDisplay = true
-            self?.verticalRuler.needsDisplay = true
+            guard let self, self.showingRulers else { return }
+            self.horizontalRuler.cursorCoord = point?.x
+            self.verticalRuler.cursorCoord = point?.y
+            self.horizontalRuler.needsDisplay = true
+            self.verticalRuler.needsDisplay = true
+        }
+        canvasView.onEscapePressed = { [weak self] in
+            self?.cancelActiveResize() ?? false
         }
 
         documentContainer.addSubview(canvasView)
         for handle in resizeHandles {
             handle.onDrag = { [weak self] delta in self?.previewResize(by: delta) }
             handle.onEnd = { [weak self] delta in self?.finishResize(by: delta) }
+            handle.onCancel = { [weak self] in self?.resetResizePreview() }
             documentContainer.addSubview(handle)
         }
         documentContainer.addSubview(resizePreview)
@@ -136,6 +135,12 @@ final class CanvasWorkspaceView: NSView {
             selector: #selector(clipViewBoundsDidChange(_:)),
             name: NSView.boundsDidChangeNotification,
             object: scrollView.contentView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appWillResignActive(_:)),
+            name: NSApplication.willResignActiveNotification,
+            object: nil
         )
 
         addSubview(scrollView)
@@ -202,13 +207,26 @@ final class CanvasWorkspaceView: NSView {
         dropHighlight.frame = bounds
     }
 
-    func sync(document: PaintDocument, zoomScale: CGFloat, showRulers: Bool, zoomToFitRequestID: Int) {
+    func sync(
+        document: PaintDocument,
+        zoomScale: CGFloat,
+        showRulers: Bool,
+        zoomToFitRequestID: Int,
+        cancelInteractionID: Int
+    ) {
         self.document = document
         canvasView.document = document
+
+        if cancelInteractionID != lastCancelInteractionID {
+            lastCancelInteractionID = cancelInteractionID
+            canvasView.cancelActiveTool()
+            _ = cancelActiveResize()
+        }
 
         if showingRulers != showRulers {
             showingRulers = showRulers
             layoutSubviews()
+            updateDocumentLayout()
         }
 
         let newCanvasSize = CGSize(width: document.canvasWidth, height: document.canvasHeight)
@@ -246,7 +264,10 @@ final class CanvasWorkspaceView: NSView {
         canvasView.needsDisplay = true
         syncRulers()
 
-        document.setZoom(fitScale)
+        // Defer @Observable mutation so it never fires synchronously inside SwiftUI's updateNSView.
+        DispatchQueue.main.async { [weak self] in
+            self?.document.setZoom(fitScale)
+        }
     }
 
     private func handleTrackpadMagnify(_ event: NSEvent) {
@@ -334,18 +355,25 @@ final class CanvasWorkspaceView: NSView {
     private func layoutResizeHandles() {
         let canvas = canvasView.frame
         let side = CanvasResizeHandle.frameSide
-        // Centre of each grip sits just outside the canvas edge so it never covers pixels.
-        let outside = CanvasResizeHandle.gripSize / 2 + 2
+        // Keep the entire hit area strictly outside the canvas so handles never steal edge clicks.
+        let outside = side / 2
         for handle in resizeHandles {
             let center: CGPoint
             switch handle.edge {
-            case .right: center = CGPoint(x: canvas.maxX + outside, y: canvas.midY)
-            case .bottom: center = CGPoint(x: canvas.midX, y: canvas.maxY + outside)
-            case .corner: center = CGPoint(x: canvas.maxX + outside, y: canvas.maxY + outside)
+            case .right:
+                handle.isHidden = canvas.height < side
+                center = CGPoint(x: canvas.maxX + outside, y: canvas.midY)
+            case .bottom:
+                handle.isHidden = canvas.width < side
+                center = CGPoint(x: canvas.midX, y: canvas.maxY + outside)
+            case .corner:
+                handle.isHidden = false
+                center = CGPoint(x: canvas.maxX + outside, y: canvas.maxY + outside)
             }
             handle.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+            window?.invalidateCursorRects(for: handle)
         }
-        window?.invalidateCursorRects(for: documentContainer)
+        window?.invalidateCursorRects(for: canvasView)
     }
 
     /// Canvas size in pixels after dragging a handle by `delta` container points.
@@ -385,6 +413,31 @@ final class CanvasWorkspaceView: NSView {
         updateDocumentLayout()
         canvasView.needsDisplay = true
         syncRulers()
+    }
+
+    private func resetResizePreview() {
+        resizePreview.preview = nil
+        updateDocumentLayout()
+    }
+
+    @discardableResult
+    private func cancelActiveResize() -> Bool {
+        var cancelled = false
+        for handle in resizeHandles {
+            if handle.cancelDrag() {
+                cancelled = true
+            }
+        }
+        if !cancelled, resizePreview.preview != nil {
+            resetResizePreview()
+            cancelled = true
+        }
+        return cancelled
+    }
+
+    @objc private func appWillResignActive(_ notification: Notification) {
+        canvasView.cancelActiveTool()
+        _ = cancelActiveResize()
     }
 
     @objc private func clipViewBoundsDidChange(_ notification: Notification) {
@@ -501,9 +554,31 @@ final class CanvasWorkspaceView: NSView {
             } catch {
                 return false
             }
+            let claimLock = NSLock()
+            var claimedFirst = false
             receiver.receivePromisedFiles(atDestination: tempDir, options: [:], operationQueue: filePromiseQueue) { [weak self] fileURL, error in
-                defer { try? FileManager.default.removeItem(at: tempDir) }
-                guard error == nil, let data = try? Data(contentsOf: fileURL) else { return }
+                defer {
+                    try? FileManager.default.removeItem(at: fileURL)
+                    // Remove tempDir only once empty so concurrent multi-file promises aren't broken.
+                    if let remaining = try? FileManager.default.contentsOfDirectory(atPath: tempDir.path),
+                       remaining.isEmpty {
+                        try? FileManager.default.removeItem(at: tempDir)
+                    }
+                }
+                claimLock.lock()
+                let isFirst = !claimedFirst
+                if isFirst { claimedFirst = true }
+                claimLock.unlock()
+                guard isFirst else { return }
+
+                if let error {
+                    DispatchQueue.main.async {
+                        self?.document.openDroppedImage(data: Data(), presentError: true)
+                        _ = error
+                    }
+                    return
+                }
+                let data = (try? Data(contentsOf: fileURL)) ?? Data()
                 DispatchQueue.main.async {
                     self?.document.openDroppedImage(data: data)
                 }

@@ -37,7 +37,8 @@ struct ContentView: View {
                 zoomScale: document.zoomScale,
                 showGridlines: document.showGridlines,
                 showRulers: document.showRulers,
-                zoomToFitRequestID: document.zoomToFitRequestID
+                zoomToFitRequestID: document.zoomToFitRequestID,
+                cancelInteractionID: document.cancelInteractionID
             )
 
             if document.showStatusBar {
@@ -67,21 +68,39 @@ struct ContentView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        if let fileProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) {
-            fileProvider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                let url: URL?
-                if let data = item as? Data {
-                    url = URL(dataRepresentation: data, relativeTo: nil)
-                } else if let directURL = item as? URL {
-                    url = directURL
-                } else if let nsURL = item as? NSURL {
-                    url = nsURL as URL
-                } else {
-                    url = nil
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        if !fileProviders.isEmpty {
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var urls: [URL] = []
+
+            for provider in fileProviders {
+                group.enter()
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    defer { group.leave() }
+                    let url: URL?
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let directURL = item as? URL {
+                        url = directURL
+                    } else if let nsURL = item as? NSURL {
+                        url = nsURL as URL
+                    } else {
+                        url = nil
+                    }
+                    if let url {
+                        lock.lock()
+                        urls.append(url)
+                        lock.unlock()
+                    }
                 }
-                guard let url, BitmapCanvas.canOpenFile(at: url) else { return }
-                DispatchQueue.main.async {
-                    document.openImage(at: url)
+            }
+
+            group.notify(queue: .main) {
+                if let validURL = urls.first(where: { BitmapCanvas.canOpenFile(at: $0) }) {
+                    document.openImage(at: validURL)
+                } else if let invalidURL = urls.first {
+                    document.showUnsupportedFileAlert(for: invalidURL)
                 }
             }
             return true
@@ -93,9 +112,29 @@ struct ContentView: View {
                 .first(where: { imageProvider.hasItemConformingToTypeIdentifier($0) })
                 ?? UTType.image.identifier
             imageProvider.loadDataRepresentation(forTypeIdentifier: preferredID) { data, _ in
-                guard let data, !data.isEmpty else { return }
-                DispatchQueue.main.async {
-                    document.openDroppedImage(data: data)
+                if let data, !data.isEmpty {
+                    DispatchQueue.main.async {
+                        document.openDroppedImage(data: data)
+                    }
+                    return
+                }
+                if imageProvider.canLoadObject(ofClass: NSImage.self) {
+                    _ = imageProvider.loadObject(ofClass: NSImage.self) { object, _ in
+                        guard let nsImage = object as? NSImage,
+                              let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                            DispatchQueue.main.async {
+                                document.openDroppedImage(data: Data())
+                            }
+                            return
+                        }
+                        DispatchQueue.main.async {
+                            document.openDroppedImage(cgImage: cgImage)
+                        }
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        document.openDroppedImage(data: Data())
+                    }
                 }
             }
             return true
@@ -243,18 +282,24 @@ struct ContentView: View {
                     .disabled(!document.hasSelection)
                     .help("Crop Canvas to Selection")
 
-                    Button {
-                        showFlipInvertMenu()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Label("Flip/Inv", systemImage: "arrow.triangle.2.circlepath")
-                                .font(.caption)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 8, weight: .semibold))
+                    Menu {
+                        Button("Invert Colors") {
+                            document.invertColors()
                         }
-                        .frame(width: 72, alignment: .leading)
+                        Divider()
+                        Button("Flip Horizontal") {
+                            document.flipHorizontal()
+                        }
+                        Button("Flip Vertical") {
+                            document.flipVertical()
+                        }
+                    } label: {
+                        Label("Flip/Inv", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption)
+                            .frame(width: 72, alignment: .leading)
                     }
-                    .buttonStyle(.borderless)
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                     .help("Invert Colors or Flip Selection / Canvas")
 
                     Button {
@@ -341,9 +386,9 @@ struct ContentView: View {
                             isBrushSizeFieldFocused = false
                         }
                         .onChange(of: brushSizeText) { _, newText in
-                            if let parsed = Int(newText.trimmingCharacters(in: .whitespaces)),
-                               parsed >= 1, parsed <= Int(maxBrushSize) {
-                                document.brushSize = CGFloat(parsed)
+                            if let parsed = Int(newText.trimmingCharacters(in: .whitespaces)) {
+                                let clamped = min(max(parsed, 1), Int(maxBrushSize))
+                                document.brushSize = CGFloat(clamped)
                             }
                         }
                         .help("Enter exact brush size (1–\(Int(maxBrushSize)) px)")
@@ -492,28 +537,6 @@ struct ContentView: View {
                 .disabled(!document.canRedo)
                 .help("Redo (⇧⌘Z)")
             }
-        }
-    }
-
-    private func showFlipInvertMenu() {
-        let menu = NSMenu()
-
-        let invertItem = NSMenuItem(title: "Invert Colors", action: #selector(FlipInvertMenuTarget.invertColors), keyEquivalent: "")
-        let flipHItem = NSMenuItem(title: "Flip Horizontal", action: #selector(FlipInvertMenuTarget.flipHorizontal), keyEquivalent: "")
-        let flipVItem = NSMenuItem(title: "Flip Vertical", action: #selector(FlipInvertMenuTarget.flipVertical), keyEquivalent: "")
-
-        let target = FlipInvertMenuTarget(document: document)
-        invertItem.target = target
-        flipHItem.target = target
-        flipVItem.target = target
-
-        menu.addItem(invertItem)
-        menu.addItem(.separator())
-        menu.addItem(flipHItem)
-        menu.addItem(flipVItem)
-
-        _ = withExtendedLifetime(target) {
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         }
     }
 
@@ -781,25 +804,5 @@ private struct StatusBarView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(Color(nsColor: .controlBackgroundColor))
-    }
-}
-
-private final class FlipInvertMenuTarget: NSObject {
-    let document: PaintDocument
-
-    init(document: PaintDocument) {
-        self.document = document
-    }
-
-    @objc func invertColors() {
-        document.invertColors()
-    }
-
-    @objc func flipHorizontal() {
-        document.flipHorizontal()
-    }
-
-    @objc func flipVertical() {
-        document.flipVertical()
     }
 }

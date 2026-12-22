@@ -6,6 +6,8 @@ final class CanvasNSView: NSView {
     var document: PaintDocument
     var currentScale: CGFloat = 1.0
     var onCursorMoved: ((CGPoint?) -> Void)?
+    /// Optional hook so pressing Escape can also cancel an in-progress workspace resize drag.
+    var onEscapePressed: (() -> Bool)?
 
     private let tools: [PaintTool: CanvasTool] = [
         .select: SelectionTool(),
@@ -21,6 +23,8 @@ final class CanvasNSView: NSView {
     /// The tool handling the current press-drag-release, fixed at mouse-down so a tool
     /// change mid-drag can't split one gesture across two tools.
     private var activeTool: CanvasTool?
+    /// Tracks which mouse button initiated `activeTool` so simultaneous clicks don't clobber it.
+    private var activeButtonIsSecondary: Bool?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -33,6 +37,14 @@ final class CanvasNSView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func cancelActiveTool() {
+        guard let activeTool else { return }
+        activeTool.cancel(document: document)
+        self.activeTool = nil
+        self.activeButtonIsSecondary = nil
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {
@@ -74,24 +86,17 @@ final class CanvasNSView: NSView {
         // Draw transparency checkerboard behind the bitmap so transparent areas are clearly visible.
         drawCheckerboard(in: cgContext, rect: displayRect, dirtyRect: dirtyRect)
 
-        // Draw committed bitmap (unflip CTM temporarily so row 0 renders at the top).
-        if let cgImage = document.canvas.makeCGImage() {
-            cgContext.saveGState()
-            cgContext.interpolationQuality = .none
-            cgContext.translateBy(x: 0, y: displayRect.height)
-            cgContext.scaleBy(x: 1, y: -1)
-            cgContext.draw(cgImage, in: displayRect)
-            cgContext.restoreGState()
-        }
+        // Draw committed bitmap (slices to dirtyRect when uncached during freehand strokes).
+        document.canvas.draw(in: cgContext, displayRect: displayRect, dirtyRect: dirtyRect, scale: scale)
 
         if document.showGridlines {
-            drawGridlines(in: cgContext, displayRect: displayRect, scale: scale)
+            drawGridlines(in: cgContext, displayRect: displayRect, dirtyRect: dirtyRect, scale: scale)
         }
 
         // Live feedback from the tool being dragged (shape preview, stabilizer tether).
         activeTool?.drawOverlay(in: cgContext, scale: scale, document: document)
 
-        // Draw floating selection pixels (if lifted or pasted) and dashed selection border.
+        // Draw floating selection pixels (using cached CGImage) and dashed selection border.
         if let selRect = document.selectionRect {
             let scaledSel = CGRect(
                 x: selRect.origin.x * scale,
@@ -100,8 +105,7 @@ final class CanvasNSView: NSView {
                 height: selRect.height * scale
             )
 
-            if let floating = document.floatingSelection,
-               let floatingImage = document.canvas.makeCGImage(from: floating) {
+            if let floatingImage = document.floatingSelectionImage {
                 cgContext.saveGState()
                 cgContext.interpolationQuality = .none
                 cgContext.translateBy(x: scaledSel.origin.x, y: scaledSel.origin.y + scaledSel.height)
@@ -161,7 +165,10 @@ final class CanvasNSView: NSView {
         cgContext.restoreGState()
     }
 
-    private func drawGridlines(in cgContext: CGContext, displayRect: CGRect, scale: CGFloat) {
+    private func drawGridlines(in cgContext: CGContext, displayRect: CGRect, dirtyRect: CGRect, scale: CGFloat) {
+        let area = displayRect.intersection(dirtyRect)
+        guard !area.isNull, !area.isEmpty else { return }
+
         let pixelStep: Int
         if scale >= 4.0 {
             pixelStep = 1
@@ -177,20 +184,24 @@ final class CanvasNSView: NSView {
         cgContext.setLineWidth(1.0)
 
         let step = CGFloat(pixelStep) * scale
-        var x = step
-        while x < displayRect.width {
+        let firstXIndex = max(1, Int(floor(area.minX / step)))
+        let lastXIndex = Int(ceil(area.maxX / step))
+        for idx in firstXIndex...max(firstXIndex, lastXIndex) {
+            let x = CGFloat(idx) * step
+            guard x < displayRect.width else { break }
             let alignedX = floor(x) + 0.5
-            cgContext.move(to: CGPoint(x: alignedX, y: 0))
-            cgContext.addLine(to: CGPoint(x: alignedX, y: displayRect.height))
-            x += step
+            cgContext.move(to: CGPoint(x: alignedX, y: area.minY))
+            cgContext.addLine(to: CGPoint(x: alignedX, y: area.maxY))
         }
 
-        var y = step
-        while y < displayRect.height {
+        let firstYIndex = max(1, Int(floor(area.minY / step)))
+        let lastYIndex = Int(ceil(area.maxY / step))
+        for idx in firstYIndex...max(firstYIndex, lastYIndex) {
+            let y = CGFloat(idx) * step
+            guard y < displayRect.height else { break }
             let alignedY = floor(y) + 0.5
-            cgContext.move(to: CGPoint(x: 0, y: alignedY))
-            cgContext.addLine(to: CGPoint(x: displayRect.width, y: alignedY))
-            y += step
+            cgContext.move(to: CGPoint(x: area.minX, y: alignedY))
+            cgContext.addLine(to: CGPoint(x: area.maxX, y: alignedY))
         }
 
         cgContext.strokePath()
@@ -205,7 +216,8 @@ final class CanvasNSView: NSView {
         return PointerEvent(
             point: CGPoint(x: viewPoint.x / scale, y: viewPoint.y / scale),
             isSecondary: isSecondary,
-            isShiftPressed: event.modifierFlags.contains(.shift)
+            isShiftPressed: event.modifierFlags.contains(.shift),
+            timestamp: event.timestamp
         )
     }
 
@@ -225,28 +237,60 @@ final class CanvasNSView: NSView {
     override func rightMouseDragged(with event: NSEvent) { pointerDragged(event, isSecondary: true) }
     override func rightMouseUp(with event: NSEvent) { pointerUp(event, isSecondary: true) }
 
+    override func flagsChanged(with event: NSEvent) {
+        if let activeTool {
+            activeTool.flagsChanged(
+                isShiftPressed: event.modifierFlags.contains(.shift),
+                document: document
+            )
+            needsDisplay = true
+        }
+        super.flagsChanged(with: event)
+    }
+
     private func pointerDown(_ event: NSEvent, isSecondary: Bool) {
+        // Ignore a second simultaneous mouse button while a drag is already in progress.
+        guard activeTool == nil else { return }
         window?.makeFirstResponder(self)
         let pointer = pointerEvent(from: event, isSecondary: isSecondary)
         updateCursorPosition(pointer.point)
+        activeButtonIsSecondary = isSecondary
         activeTool = tools[document.selectedTool]
         activeTool?.pointerDown(pointer, document: document)
-        needsDisplay = true
+        invalidateAfterToolUpdate()
     }
 
     private func pointerDragged(_ event: NSEvent, isSecondary: Bool) {
+        guard activeButtonIsSecondary == isSecondary else { return }
         let pointer = pointerEvent(from: event, isSecondary: isSecondary)
         updateCursorPosition(pointer.point)
         activeTool?.pointerDragged(pointer, document: document)
-        needsDisplay = true
+        invalidateAfterToolUpdate()
     }
 
     private func pointerUp(_ event: NSEvent, isSecondary: Bool) {
+        guard activeButtonIsSecondary == isSecondary else { return }
         let pointer = pointerEvent(from: event, isSecondary: isSecondary)
         updateCursorPosition(pointer.point)
         activeTool?.pointerUp(pointer, document: document)
         activeTool = nil
+        activeButtonIsSecondary = nil
         needsDisplay = true
+    }
+
+    private func invalidateAfterToolUpdate() {
+        if let dirtyCanvas = activeTool?.consumeDirtyCanvasRect() {
+            let scale = max(currentScale, PaintDocument.minZoom)
+            let viewRect = CGRect(
+                x: floor(dirtyCanvas.minX * scale) - 2,
+                y: floor(dirtyCanvas.minY * scale) - 2,
+                width: ceil(dirtyCanvas.width * scale) + 4,
+                height: ceil(dirtyCanvas.height * scale) + 4
+            )
+            setNeedsDisplay(viewRect)
+        } else {
+            needsDisplay = true
+        }
     }
 
     private func isPlainEscape(_ event: NSEvent) -> Bool {
@@ -255,11 +299,22 @@ final class CanvasNSView: NSView {
     }
 
     @discardableResult
-    private func deselectIfNeeded() -> Bool {
+    private func handleEscape() -> Bool {
+        if onEscapePressed?() == true {
+            return true
+        }
+        if let shapeTool = activeTool as? ShapeTool {
+            shapeTool.cancel(document: document)
+            activeTool = nil
+            activeButtonIsSecondary = nil
+            needsDisplay = true
+            return true
+        }
         guard document.hasSelection else { return false }
         if let selectionTool = activeTool as? SelectionTool {
-            selectionTool.cancel()
+            selectionTool.cancel(document: document)
             activeTool = nil
+            activeButtonIsSecondary = nil
         }
         document.commitSelectionIfNeeded()
         needsDisplay = true
@@ -271,18 +326,18 @@ final class CanvasNSView: NSView {
            window?.attachedSheet == nil,
            (NSApp.keyWindow == nil || NSApp.keyWindow === window),
            !(window?.firstResponder is NSTextView),
-           deselectIfNeeded() {
+           handleEscape() {
             return true
         }
         return super.performKeyEquivalent(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        _ = deselectIfNeeded()
+        _ = handleEscape()
     }
 
     override func keyDown(with event: NSEvent) {
-        if isPlainEscape(event), deselectIfNeeded() {
+        if isPlainEscape(event), handleEscape() {
             return
         }
 

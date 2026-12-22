@@ -81,12 +81,15 @@ final class RulerStripView: NSView {
                         NSString(string: "\(px)").draw(at: NSPoint(x: pos + 2, y: 1), withAttributes: attrs)
                     }
                 } else {
-                    let tickW: CGFloat = isMajor ? 9 : 4
+                    let tickW: CGFloat = isMajor ? 8 : 4
                     let aligned = floor(pos) + 0.5
                     ctx.move(to: CGPoint(x: bounds.width - tickW, y: aligned))
                     ctx.addLine(to: CGPoint(x: bounds.width, y: aligned))
                     if isMajor && px > 0 {
-                        NSString(string: "\(px)").draw(at: NSPoint(x: 2, y: pos + 1), withAttributes: attrs)
+                        let label = NSString(string: "\(px)")
+                        let textSize = label.size(withAttributes: attrs)
+                        let textX = max(2, bounds.width - tickW - 2 - textSize.width)
+                        label.draw(at: NSPoint(x: textX, y: pos + 1), withAttributes: attrs)
                     }
                 }
 

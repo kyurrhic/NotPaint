@@ -19,8 +19,12 @@ final class CanvasResizeHandle: NSView {
     let edge: Edge
     var onDrag: ((CGSize) -> Void)?
     var onEnd: ((CGSize) -> Void)?
+    var onCancel: (() -> Void)?
 
     private var dragStart: CGPoint?
+    private var didDrag = false
+
+    var isDragging: Bool { dragStart != nil }
 
     init(edge: Edge) {
         self.edge = edge
@@ -34,6 +38,15 @@ final class CanvasResizeHandle: NSView {
     override var isFlipped: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    @discardableResult
+    func cancelDrag() -> Bool {
+        guard dragStart != nil else { return false }
+        dragStart = nil
+        didDrag = false
+        onCancel?()
+        return true
+    }
 
     private var cursor: NSCursor {
         switch edge {
@@ -63,18 +76,28 @@ final class CanvasResizeHandle: NSView {
 
     override func mouseDown(with event: NSEvent) {
         dragStart = location(of: event)
+        didDrag = false
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard dragStart != nil else { return }
         superview?.autoscroll(with: event)
         guard let delta = delta(for: event) else { return }
+        didDrag = true
         onDrag?(delta)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let delta = delta(for: event) else { return }
+        guard dragStart != nil else { return }
+        let wasDrag = didDrag
+        let finalDelta = delta(for: event)
         dragStart = nil
-        onEnd?(delta)
+        didDrag = false
+        if wasDrag, let finalDelta {
+            onEnd?(finalDelta)
+        } else {
+            onCancel?()
+        }
     }
 
     /// Position in the superview (the scrolling container), so autoscroll doesn't skew the delta.

@@ -4,6 +4,7 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
 @Observable
 final class PaintDocument {
     private enum DefaultsKey {
@@ -15,6 +16,12 @@ final class PaintDocument {
         static let stabilizerLevel = "NotPaint.stabilizerLevel"
     }
 
+    private struct FloatingSnapshot {
+        let rect: CGRect
+        let region: BitmapCanvas.PixelRegion
+    }
+
+    private let defaults: UserDefaults
     let canvas: BitmapCanvas
 
     var selectedTool: PaintTool = .pencil {
@@ -28,20 +35,32 @@ final class PaintDocument {
 
     // Active rectangular selection (classic MSPaint)
     var selectionRect: CGRect? = nil
-    var floatingSelection: BitmapCanvas.PixelRegion? = nil
+    var floatingSelection: BitmapCanvas.PixelRegion? = nil {
+        didSet {
+            floatingSelectionImage = floatingSelection.flatMap { canvas.makeCGImage(from: $0) }
+        }
+    }
+    /// Cached CGImage for `floatingSelection` so dragging doesn't copy the pixel buffer every frame.
+    private(set) var floatingSelectionImage: CGImage? = nil
+
+    private var floatingUndoStack: [FloatingSnapshot] = []
+    private var floatingRedoStack: [FloatingSnapshot] = []
+    private var floatingSelectionWasPasted = false
+    private var floatingSelectionExpandedCanvas = false
+    private var isPresentingModal = false
 
     var hasSelection: Bool { selectionRect != nil }
 
     var primaryColor: NSColor {
-        didSet { Self.saveColor(primaryColor, forKey: DefaultsKey.primaryColor) }
+        didSet { saveColor(primaryColor, forKey: DefaultsKey.primaryColor) }
     }
 
     var secondaryColor: NSColor {
-        didSet { Self.saveColor(secondaryColor, forKey: DefaultsKey.secondaryColor) }
+        didSet { saveColor(secondaryColor, forKey: DefaultsKey.secondaryColor) }
     }
 
     var brushSize: CGFloat {
-        didSet { UserDefaults.standard.set(Double(brushSize), forKey: DefaultsKey.brushSize) }
+        didSet { defaults.set(Double(brushSize), forKey: DefaultsKey.brushSize) }
     }
 
     /// ibisPaint-style real-time brush stabilizer strength (0 = Off / crisp MSPaint, 1–10 = smooth Bézier).
@@ -55,7 +74,7 @@ final class PaintDocument {
             if clamped > 0 {
                 lastNonZeroStabilizerLevel = clamped
             }
-            UserDefaults.standard.set(clamped, forKey: DefaultsKey.stabilizerLevel)
+            defaults.set(clamped, forKey: DefaultsKey.stabilizerLevel)
         }
     }
 
@@ -70,12 +89,12 @@ final class PaintDocument {
     }
 
     var shapeFillMode: ShapeFillMode {
-        didSet { UserDefaults.standard.set(shapeFillMode.rawValue, forKey: DefaultsKey.shapeFillMode) }
+        didSet { defaults.set(shapeFillMode.rawValue, forKey: DefaultsKey.shapeFillMode) }
     }
 
     var canvasBackground: CanvasBackground {
         didSet {
-            UserDefaults.standard.set(canvasBackground.rawValue, forKey: DefaultsKey.canvasBackground)
+            defaults.set(canvasBackground.rawValue, forKey: DefaultsKey.canvasBackground)
             // If the canvas hasn't been drawn on yet, update the blank canvas immediately.
             if !hasUnsavedChanges && currentFileURL == nil {
                 canvas.reset(width: canvas.width, height: canvas.height, background: canvasBackground)
@@ -87,6 +106,8 @@ final class PaintDocument {
     var cursorPoint: CGPoint? = nil
     var currentFileURL: URL? = nil
     var hasUnsavedChanges: Bool = false
+    /// Tracked via AppKit text editing notifications so menu commands stay enabled in text fields & save panels.
+    var isEditingText: Bool = false
 
     // View options (classic MSPaint)
     var zoomScale: CGFloat = 1.0
@@ -95,6 +116,8 @@ final class PaintDocument {
     var showStatusBar: Bool = true
     var showToolbar: Bool = true
     var zoomToFitRequestID: Int = 0
+    /// Incremented on document-level actions so active canvas drags/resizes cancel cleanly.
+    var cancelInteractionID: Int = 0
 
     static let minZoom: CGFloat = 0.125
     static let maxZoom: CGFloat = 8.0
@@ -107,8 +130,8 @@ final class PaintDocument {
     /// Incremented whenever the bitmap pixels or dimensions change so SwiftUI/NSView refreshes.
     var canvasRevision: Int = 0
 
-    init() {
-        let defaults = UserDefaults.standard
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
 
         let savedBackground: CanvasBackground
         if let rawBg = defaults.string(forKey: DefaultsKey.canvasBackground),
@@ -133,8 +156,8 @@ final class PaintDocument {
             self.lastNonZeroStabilizerLevel = clampedStabilizer
         }
 
-        self.primaryColor = Self.loadColor(forKey: DefaultsKey.primaryColor) ?? .black
-        self.secondaryColor = Self.loadColor(forKey: DefaultsKey.secondaryColor) ?? .white
+        self.primaryColor = Self.loadColor(forKey: DefaultsKey.primaryColor, from: defaults) ?? .black
+        self.secondaryColor = Self.loadColor(forKey: DefaultsKey.secondaryColor, from: defaults) ?? .white
 
         if let rawMode = defaults.string(forKey: DefaultsKey.shapeFillMode),
            let mode = ShapeFillMode(rawValue: rawMode) {
@@ -166,25 +189,26 @@ final class PaintDocument {
         secondaryColor = temp
     }
 
-    private static func saveColor(_ color: NSColor, forKey key: String) {
+    private func saveColor(_ color: NSColor, forKey key: String) {
         let srgb = color.usingColorSpace(.sRGB) ?? .black
         let components: [Double] = [
-            Double(srgb.redComponent),
-            Double(srgb.greenComponent),
-            Double(srgb.blueComponent),
+            min(max(Double(srgb.redComponent), 0), 1),
+            min(max(Double(srgb.greenComponent), 0), 1),
+            min(max(Double(srgb.blueComponent), 0), 1),
         ]
-        UserDefaults.standard.set(components, forKey: key)
+        defaults.set(components, forKey: key)
     }
 
-    private static func loadColor(forKey key: String) -> NSColor? {
-        guard let components = UserDefaults.standard.array(forKey: key) as? [Double],
-              components.count == 3 else {
+    private static func loadColor(forKey key: String, from defaults: UserDefaults) -> NSColor? {
+        guard let components = defaults.array(forKey: key) as? [Double],
+              components.count == 3,
+              components.allSatisfy(\.isFinite) else {
             return nil
         }
         return NSColor(
-            srgbRed: CGFloat(components[0]),
-            green: CGFloat(components[1]),
-            blue: CGFloat(components[2]),
+            srgbRed: CGFloat(min(max(components[0], 0), 1)),
+            green: CGFloat(min(max(components[1], 0), 1)),
+            blue: CGFloat(min(max(components[2], 0), 1)),
             alpha: 1.0
         )
     }
@@ -223,12 +247,12 @@ final class PaintDocument {
 
     var canUndo: Bool {
         _ = canvasRevision
-        return canvas.canUndo
+        return canvas.canUndo || !floatingUndoStack.isEmpty
     }
 
     var canRedo: Bool {
         _ = canvasRevision
-        return canvas.canRedo
+        return canvas.canRedo || !floatingRedoStack.isEmpty
     }
 
     // Reading canvasRevision makes SwiftUI views that show the size refresh after a resize,
@@ -261,26 +285,51 @@ final class PaintDocument {
         canvasRevision &+= 1
     }
 
+    private func resetFloatingMetadata() {
+        floatingUndoStack.removeAll()
+        floatingRedoStack.removeAll()
+        floatingSelectionWasPasted = false
+        floatingSelectionExpandedCanvas = false
+    }
+
+    private func clearSelectionState() {
+        floatingSelection = nil
+        selectionRect = nil
+        resetFloatingMetadata()
+    }
+
+    private func pushFloatingUndoSnapshot() {
+        guard let rect = selectionRect, let region = floatingSelection else { return }
+        floatingUndoStack.append(FloatingSnapshot(rect: rect, region: region))
+        if floatingUndoStack.count > BitmapCanvas.maxUndoLevels {
+            floatingUndoStack.removeFirst()
+        }
+        floatingRedoStack.removeAll()
+    }
+
     // MARK: - Selection, Inversion & Edit Actions
 
     func commitSelectionIfNeeded() {
         if let region = floatingSelection, let rect = selectionRect {
             canvas.stampRegion(region, at: rect.origin)
-            floatingSelection = nil
-            selectionRect = nil
+            canvas.commitUndoSnapshot()
+            clearSelectionState()
             markCanvasDirty()
         } else if selectionRect != nil {
-            selectionRect = nil
+            clearSelectionState()
             notifyCanvasUpdated()
         }
     }
 
     func liftSelectionIfNeeded() {
         guard floatingSelection == nil, let rect = selectionRect else { return }
-        guard let region = canvas.extractRegion(rect) else { return }
+        guard let clipped = canvas.clippedPixelRect(rect),
+              let region = canvas.extractRegion(clipped) else { return }
         canvas.pushUndoSnapshot()
-        canvas.fillRect(rect, with: canvasBackground)
+        canvas.fillRect(clipped, with: canvasBackground)
+        selectionRect = clipped
         floatingSelection = region
+        resetFloatingMetadata()
         markCanvasDirty()
     }
 
@@ -303,13 +352,26 @@ final class PaintDocument {
     func deleteSelection() {
         guard let rect = selectionRect else { return }
         if floatingSelection != nil {
-            // Canvas already had the area cleared when lifted.
-            floatingSelection = nil
-            selectionRect = nil
-            markCanvasDirty()
+            let wasPasted = floatingSelectionWasPasted
+            let expanded = floatingSelectionExpandedCanvas
+            clearSelectionState()
+            if wasPasted && !expanded {
+                // Pasted pixels were never stamped and the canvas didn't grow, so drop the no-op snapshot.
+                canvas.discardLastUndoSnapshot()
+                notifyCanvasUpdated()
+            } else {
+                canvas.commitUndoSnapshot()
+                markCanvasDirty()
+            }
         } else {
+            guard let clipped = canvas.clippedPixelRect(rect) else {
+                selectionRect = nil
+                notifyCanvasUpdated()
+                return
+            }
             canvas.pushUndoSnapshot()
-            canvas.fillRect(rect, with: canvasBackground)
+            canvas.fillRect(clipped, with: canvasBackground)
+            canvas.commitUndoSnapshot()
             selectionRect = nil
             markCanvasDirty()
         }
@@ -318,17 +380,25 @@ final class PaintDocument {
     /// Resizes the canvas from the bottom-right, keeping the top-left fixed (like dragging
     /// Paint's canvas handles). Any selection is committed first.
     func resizeCanvas(width: Int, height: Int) {
+        let targetW = min(max(width, 1), BitmapCanvas.maxDimension)
+        let targetH = min(max(height, 1), BitmapCanvas.maxDimension)
+        guard targetW != canvas.width || targetH != canvas.height else { return }
+        cancelInteractionID &+= 1
         commitSelectionIfNeeded()
-        if canvas.resize(toWidth: width, height: height, background: canvasBackground) {
+        if canvas.resize(toWidth: targetW, height: targetH, background: canvasBackground) {
             markCanvasDirty()
         }
     }
 
     func cropToSelection() {
-        guard let rect = selectionRect else { return }
+        guard let rect = selectionRect,
+              canvas.clippedPixelRect(rect) != nil else { return }
+        cancelInteractionID &+= 1
         if let region = floatingSelection {
             canvas.stampRegion(region, at: rect.origin)
+            canvas.commitUndoSnapshot()
             floatingSelection = nil
+            resetFloatingMetadata()
         }
         if canvas.crop(to: rect) {
             selectionRect = nil
@@ -338,10 +408,12 @@ final class PaintDocument {
 
     func invertColors() {
         if var region = floatingSelection {
+            pushFloatingUndoSnapshot()
             BitmapCanvas.invertColors(in: &region)
             floatingSelection = region
             markCanvasDirty()
         } else if let rect = selectionRect {
+            guard canvas.clippedPixelRect(rect) != nil else { return }
             canvas.invertColors(in: rect)
             markCanvasDirty()
         } else {
@@ -352,13 +424,17 @@ final class PaintDocument {
 
     func flipHorizontal() {
         if var region = floatingSelection {
+            guard region.width > 1 else { return }
+            pushFloatingUndoSnapshot()
             BitmapCanvas.flipHorizontal(in: &region)
             floatingSelection = region
             markCanvasDirty()
         } else if let rect = selectionRect {
-            canvas.flipHorizontal(in: rect)
+            guard let clipped = canvas.clippedPixelRect(rect), clipped.width > 1 else { return }
+            canvas.flipHorizontal(in: clipped)
             markCanvasDirty()
         } else {
+            guard canvas.width > 1 else { return }
             canvas.flipHorizontal()
             markCanvasDirty()
         }
@@ -366,43 +442,80 @@ final class PaintDocument {
 
     func flipVertical() {
         if var region = floatingSelection {
+            guard region.height > 1 else { return }
+            pushFloatingUndoSnapshot()
             BitmapCanvas.flipVertical(in: &region)
             floatingSelection = region
             markCanvasDirty()
         } else if let rect = selectionRect {
-            canvas.flipVertical(in: rect)
+            guard let clipped = canvas.clippedPixelRect(rect), clipped.height > 1 else { return }
+            canvas.flipVertical(in: clipped)
             markCanvasDirty()
         } else {
+            guard canvas.height > 1 else { return }
             canvas.flipVertical()
             markCanvasDirty()
         }
     }
 
     func undo() {
-        if floatingSelection != nil {
-            floatingSelection = nil
-            selectionRect = nil
-        } else {
-            selectionRect = nil
+        cancelInteractionID &+= 1
+        if let previous = floatingUndoStack.popLast(),
+           let currentRect = selectionRect,
+           let currentRegion = floatingSelection {
+            floatingRedoStack.append(FloatingSnapshot(rect: currentRect, region: currentRegion))
+            selectionRect = previous.rect
+            floatingSelection = previous.region
+            hasUnsavedChanges = true
+            canvasRevision &+= 1
+            return
         }
+
+        // Stamp any uncommitted floating selection onto the canvas before undoing so that
+        // `canvas.undo()` records the moved/pasted pixels into `redoStack` instead of losing them.
+        if let region = floatingSelection, let rect = selectionRect {
+            canvas.stampRegion(region, at: rect.origin)
+        }
+        clearSelectionState()
+
         if canvas.undo() {
             hasUnsavedChanges = true
             canvasRevision &+= 1
+        } else {
+            notifyCanvasUpdated()
         }
     }
 
     func redo() {
-        selectionRect = nil
-        floatingSelection = nil
+        cancelInteractionID &+= 1
+        if let next = floatingRedoStack.popLast(),
+           let currentRect = selectionRect,
+           let currentRegion = floatingSelection {
+            floatingUndoStack.append(FloatingSnapshot(rect: currentRect, region: currentRegion))
+            selectionRect = next.rect
+            floatingSelection = next.region
+            hasUnsavedChanges = true
+            canvasRevision &+= 1
+            return
+        }
+
+        clearSelectionState()
         if canvas.redo() {
             hasUnsavedChanges = true
             canvasRevision &+= 1
+        } else {
+            notifyCanvasUpdated()
         }
     }
 
     func clearCanvas() {
-        selectionRect = nil
-        floatingSelection = nil
+        cancelInteractionID &+= 1
+        // Commit any floating selection first so Undo after Clear restores the user's visible pixels.
+        if let region = floatingSelection, let rect = selectionRect {
+            canvas.stampRegion(region, at: rect.origin)
+            canvas.commitUndoSnapshot()
+        }
+        clearSelectionState()
         canvas.clear(to: canvasBackground)
         markCanvasDirty()
     }
@@ -417,7 +530,9 @@ final class PaintDocument {
         let png: Data?
         if let region = floatingSelection {
             png = canvas.pngData(for: region)
-        } else if let rect = selectionRect, let region = canvas.extractRegion(rect) {
+        } else if let rect = selectionRect {
+            // Do not fall back to copying the entire canvas if the selection rect is empty/off-canvas.
+            guard let region = canvas.extractRegion(rect) else { return }
             png = canvas.pngData(for: region)
         } else {
             png = canvas.pngData()
@@ -429,23 +544,50 @@ final class PaintDocument {
     }
 
     func pasteImageFromClipboard() {
-        guard let cgImage = readImageFromPasteboard(),
-              let region = canvas.region(from: cgImage, background: .transparent) else { return }
+        pasteImage(from: .general)
+    }
 
+    @discardableResult
+    func pasteImage(from pasteboard: NSPasteboard) -> Bool {
+        guard let cgImage = Self.readImage(from: pasteboard),
+              let region = canvas.region(from: cgImage, background: .transparent) else { return false }
+
+        cancelInteractionID &+= 1
         commitSelectionIfNeeded()
         canvas.pushUndoSnapshot()
-        canvas.expandIfNeeded(minWidth: region.width, minHeight: region.height, background: canvasBackground)
+        let expanded = canvas.expandIfNeeded(
+            minWidth: region.width,
+            minHeight: region.height,
+            background: canvasBackground
+        )
 
         selectedTool = .select
         selectionRect = CGRect(x: 0, y: 0, width: region.width, height: region.height)
         floatingSelection = region
+        resetFloatingMetadata()
+        floatingSelectionWasPasted = true
+        floatingSelectionExpandedCanvas = expanded
         markCanvasDirty()
+        return true
     }
 
-    private func readImageFromPasteboard() -> CGImage? {
-        let pasteboard = NSPasteboard.general
+    static func readImage(from pasteboard: NSPasteboard) -> CGImage? {
+        // 1. Prefer image file URLs copied from Finder first; Finder also places a low-res
+        //    file-icon TIFF on the pasteboard which would otherwise shadow the real image.
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty {
+            for url in urls where BitmapCanvas.canOpenFile(at: url) {
+                if let cgImage = BitmapCanvas.decodeImage(from: url) {
+                    return cgImage
+                }
+            }
+            // Non-image files copied from Finder should not paste their Finder icon TIFF.
+            return nil
+        }
 
-        // 1. Prefer raw PNG, TIFF, or JPEG data to preserve exact pixel dimensions (including Retina screenshots).
+        // 2. Prefer raw PNG, TIFF, or JPEG data to preserve exact pixel dimensions (including Retina screenshots).
         let rawTypes: [NSPasteboard.PasteboardType] = [
             .png,
             .tiff,
@@ -453,29 +595,16 @@ final class PaintDocument {
         ]
         for type in rawTypes {
             if let data = pasteboard.data(forType: type),
-               let source = CGImageSourceCreateWithData(data as CFData, nil),
-               let cgImage = BitmapCanvas.decodeOrientedCGImage(from: source) {
+               let cgImage = BitmapCanvas.decodeImage(from: data) {
                 return cgImage
             }
         }
 
-        // 2. Fallback to NSImage on the pasteboard.
+        // 3. Fallback to NSImage on the pasteboard.
         if let nsImage = NSImage(pasteboard: pasteboard),
-           let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+           let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           BitmapCanvas.isValidSize(width: cgImage.width, height: cgImage.height) {
             return cgImage
-        }
-
-        // 3. Support image files copied from Finder.
-        if let urls = pasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL] {
-            for url in urls {
-                if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                   let cgImage = BitmapCanvas.decodeOrientedCGImage(from: source) {
-                    return cgImage
-                }
-            }
         }
 
         return nil
@@ -485,8 +614,8 @@ final class PaintDocument {
 
     func newDocument() {
         guard confirmSaveOrDiscardIfNeeded() else { return }
-        selectionRect = nil
-        floatingSelection = nil
+        cancelInteractionID &+= 1
+        clearSelectionState()
         canvas.reset(background: canvasBackground)
         currentFileURL = nil
         hasUnsavedChanges = false
@@ -494,43 +623,77 @@ final class PaintDocument {
     }
 
     func openImage() {
+        guard !isPresentingModal else { return }
         guard confirmSaveOrDiscardIfNeeded() else { return }
 
+        isPresentingModal = true
         let panel = NSOpenPanel()
         panel.title = "Open Image"
         panel.allowedContentTypes = BitmapCanvas.supportedOpenTypes
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
+        let response = panel.runModal()
+        isPresentingModal = false
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard response == .OK, let url = panel.url else { return }
         loadImageFile(at: url, presentError: true)
     }
 
     @discardableResult
     func openImage(at url: URL, presentError: Bool = true) -> Bool {
-        guard confirmSaveOrDiscardIfNeeded() else { return false }
-        return loadImageFile(at: url, presentError: presentError)
-    }
-
-    @discardableResult
-    func openDroppedImage(data: Data, presentError: Bool = true) -> Bool {
-        guard confirmSaveOrDiscardIfNeeded() else { return false }
-        guard canvas.loadImage(from: data) else {
+        // Validate and decode BEFORE prompting the user to save/discard their current work.
+        guard let cgImage = BitmapCanvas.decodeImage(from: url) else {
             if presentError {
-                showErrorAlert(title: "Could Not Open Image", message: "The dropped image could not be read.")
+                showErrorAlert(
+                    title: "Could Not Open File",
+                    message: "“\(url.lastPathComponent)” could not be read as a supported image (max \(BitmapCanvas.maxDimension) × \(BitmapCanvas.maxDimension) px)."
+                )
             }
             return false
         }
-        selectionRect = nil
-        floatingSelection = nil
-        currentFileURL = nil
-        hasUnsavedChanges = true
+        guard confirmSaveOrDiscardIfNeeded() else { return false }
+        guard canvas.loadImage(cgImage: cgImage) else {
+            if presentError {
+                showErrorAlert(
+                    title: "Could Not Open File",
+                    message: "“\(url.lastPathComponent)” could not be loaded."
+                )
+            }
+            return false
+        }
+        cancelInteractionID &+= 1
+        clearSelectionState()
+        currentFileURL = url
+        hasUnsavedChanges = false
         canvasRevision &+= 1
         return true
     }
 
     @discardableResult
+    func openDroppedImage(data: Data, presentError: Bool = true) -> Bool {
+        guard let cgImage = BitmapCanvas.decodeImage(from: data) else {
+            if presentError {
+                showErrorAlert(
+                    title: "Could Not Open Image",
+                    message: "The dropped image could not be read (max \(BitmapCanvas.maxDimension) × \(BitmapCanvas.maxDimension) px)."
+                )
+            }
+            return false
+        }
+        return openDroppedImage(cgImage: cgImage, presentError: presentError)
+    }
+
+    @discardableResult
     func openDroppedImage(cgImage: CGImage, presentError: Bool = true) -> Bool {
+        guard BitmapCanvas.isValidSize(width: cgImage.width, height: cgImage.height) else {
+            if presentError {
+                showErrorAlert(
+                    title: "Could Not Open Image",
+                    message: "The dropped image exceeds the maximum supported size (\(BitmapCanvas.maxDimension) × \(BitmapCanvas.maxDimension) px)."
+                )
+            }
+            return false
+        }
         guard confirmSaveOrDiscardIfNeeded() else { return false }
         guard canvas.loadImage(cgImage: cgImage) else {
             if presentError {
@@ -538,19 +701,26 @@ final class PaintDocument {
             }
             return false
         }
-        selectionRect = nil
-        floatingSelection = nil
+        cancelInteractionID &+= 1
+        clearSelectionState()
         currentFileURL = nil
         hasUnsavedChanges = true
         canvasRevision &+= 1
         return true
     }
 
+    func showUnsupportedFileAlert(for url: URL) {
+        showErrorAlert(
+            title: "Unsupported File",
+            message: "“\(url.lastPathComponent)” is not a supported image file."
+        )
+    }
+
     @discardableResult
     private func loadImageFile(at url: URL, presentError: Bool) -> Bool {
         if canvas.loadImage(from: url) {
-            selectionRect = nil
-            floatingSelection = nil
+            cancelInteractionID &+= 1
+            clearSelectionState()
             currentFileURL = url
             hasUnsavedChanges = false
             canvasRevision &+= 1
@@ -559,7 +729,7 @@ final class PaintDocument {
             if presentError {
                 showErrorAlert(
                     title: "Could Not Open File",
-                    message: "“\(url.lastPathComponent)” could not be read as a supported image."
+                    message: "“\(url.lastPathComponent)” could not be read as a supported image (max \(BitmapCanvas.maxDimension) × \(BitmapCanvas.maxDimension) px)."
                 )
             }
             return false
@@ -577,22 +747,40 @@ final class PaintDocument {
 
     @discardableResult
     func saveAs() -> Bool {
+        guard !isPresentingModal else { return false }
+        isPresentingModal = true
+        defer { isPresentingModal = false }
+
         let panel = NSSavePanel()
         panel.title = "Save Image"
-        panel.allowedContentTypes = BitmapCanvas.supportedSaveTypes
-        if let current = currentFileURL {
-            if BitmapCanvas.writableType(for: current) != nil {
-                panel.nameFieldStringValue = current.lastPathComponent
-            } else {
-                let base = current.deletingPathExtension().lastPathComponent
-                panel.nameFieldStringValue = "\(base).png"
-            }
-        } else {
-            panel.nameFieldStringValue = "Untitled.png"
-        }
         panel.canCreateDirectories = true
 
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        let saveTypes = BitmapCanvas.supportedSaveTypes
+        let initialType: UTType
+        if let current = currentFileURL, let writable = BitmapCanvas.writableType(for: current) {
+            initialType = writable
+            panel.nameFieldStringValue = current.lastPathComponent
+        } else if let current = currentFileURL {
+            initialType = .png
+            let base = current.deletingPathExtension().lastPathComponent
+            panel.nameFieldStringValue = "\(base).png"
+        } else {
+            initialType = .png
+            panel.nameFieldStringValue = "Untitled.png"
+        }
+        panel.allowedContentTypes = [initialType]
+
+        let formatAccessory = SaveFormatAccessoryController(
+            panel: panel,
+            types: saveTypes,
+            initialType: initialType
+        )
+        panel.accessoryView = formatAccessory.view
+
+        let response = withExtendedLifetime(formatAccessory) {
+            panel.runModal()
+        }
+        guard response == .OK, let url = panel.url else { return false }
         return writeImage(to: url)
     }
 
@@ -600,16 +788,24 @@ final class PaintDocument {
     /// Returns `true` if the caller may proceed (saved or discarded), `false` if cancelled.
     func confirmSaveOrDiscardIfNeeded() -> Bool {
         guard hasUnsavedChanges else { return true }
+        guard !isPresentingModal else { return false }
 
+        isPresentingModal = true
         let alert = NSAlert()
         alert.messageText = "Do you want to save the changes made to “\(displayFileName)”?"
         alert.informativeText = "Your changes will be lost if you don’t save them."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Don’t Save")
+        let discardButton = alert.addButton(withTitle: "Don’t Save")
+        discardButton.hasDestructiveAction = true
+        discardButton.keyEquivalent = "d"
+        discardButton.keyEquivalentModifierMask = .command
 
-        switch alert.runModal() {
+        let response = alert.runModal()
+        isPresentingModal = false
+
+        switch response {
         case .alertFirstButtonReturn:
             return save()
         case .alertThirdButtonReturn:
@@ -621,9 +817,31 @@ final class PaintDocument {
 
     @discardableResult
     func writeImage(to url: URL, presentError: Bool = true) -> Bool {
-        commitSelectionIfNeeded()
-        let type = BitmapCanvas.writableType(for: url) ?? .png
-        guard let data = canvas.imageData(for: type) else {
+        let type: UTType
+        if url.pathExtension.isEmpty {
+            type = .png
+        } else if let writable = BitmapCanvas.writableType(for: url) {
+            type = writable
+        } else {
+            if presentError {
+                showErrorAlert(
+                    title: "Unsupported Format",
+                    message: "NotPaint cannot save files with the “.\(url.pathExtension)” extension. Choose PNG, JPEG, TIFF, BMP, GIF, or HEIC."
+                )
+            }
+            return false
+        }
+
+        // Composite any floating selection into a temporary copy during encoding so a failed
+        // encode or disk write does not prematurely flatten the user's floating selection.
+        let overlay: (region: BitmapCanvas.PixelRegion, origin: CGPoint)?
+        if let region = floatingSelection, let rect = selectionRect {
+            overlay = (region, rect.origin)
+        } else {
+            overlay = nil
+        }
+
+        guard let data = canvas.imageData(for: type, overlay: overlay) else {
             if presentError {
                 let formatName = type.preferredFilenameExtension?.uppercased() ?? "image"
                 showErrorAlert(title: "Save Failed", message: "Could not encode the canvas as \(formatName) data.")
@@ -633,6 +851,7 @@ final class PaintDocument {
 
         do {
             try data.write(to: url, options: .atomic)
+            commitSelectionIfNeeded()
             currentFileURL = url
             hasUnsavedChanges = false
             return true
@@ -645,11 +864,85 @@ final class PaintDocument {
     }
 
     private func showErrorAlert(title: String, message: String) {
+        guard !isPresentingModal else { return }
+        isPresentingModal = true
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = .critical
         alert.addButton(withTitle: "OK")
         alert.runModal()
+        isPresentingModal = false
+    }
+}
+
+/// Format picker accessory view for `NSSavePanel` so users can choose PNG/JPEG/TIFF/BMP/GIF/HEIC
+/// directly without manually typing file extensions.
+@MainActor
+private final class SaveFormatAccessoryController: NSObject {
+    weak var panel: NSSavePanel?
+    let types: [UTType]
+    let view: NSView
+    private let popup: NSPopUpButton
+
+    init(panel: NSSavePanel, types: [UTType], initialType: UTType) {
+        self.panel = panel
+        self.types = types
+        self.popup = NSPopUpButton(frame: .zero, pullsDown: false)
+
+        let label = NSTextField(labelWithString: "Format:")
+        label.font = .systemFont(ofSize: NSFont.systemFontSize)
+
+        let stack = NSStackView(views: [label, popup])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 38))
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        self.view = container
+
+        super.init()
+
+        for type in types {
+            popup.addItem(withTitle: Self.displayName(for: type))
+        }
+        if let index = types.firstIndex(of: initialType) {
+            popup.selectItem(at: index)
+        }
+        popup.target = self
+        popup.action = #selector(formatChanged(_:))
+    }
+
+    @objc private func formatChanged(_ sender: NSPopUpButton) {
+        guard let panel else { return }
+        let idx = sender.indexOfSelectedItem
+        guard idx >= 0, idx < types.count else { return }
+        let selectedType = types[idx]
+        panel.allowedContentTypes = [selectedType]
+        if let ext = selectedType.preferredFilenameExtension {
+            let currentName = panel.nameFieldStringValue
+            let base = (currentName as NSString).deletingPathExtension
+            let cleanBase = base.isEmpty ? "Untitled" : base
+            panel.nameFieldStringValue = "\(cleanBase).\(ext)"
+        }
+    }
+
+    private static func displayName(for type: UTType) -> String {
+        switch type {
+        case .png: return "PNG (Lossless, Transparency)"
+        case .jpeg: return "JPEG"
+        case .tiff: return "TIFF"
+        case .bmp: return "BMP"
+        case .gif: return "GIF"
+        case .heic: return "HEIC"
+        default: return type.preferredFilenameExtension?.uppercased() ?? type.identifier
+        }
     }
 }

@@ -22,14 +22,20 @@ final class BitmapCanvas {
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
+    static func isValidSize(width: Int, height: Int) -> Bool {
+        width >= 1 && height >= 1 && width <= maxDimension && height <= maxDimension
+    }
+
     init(
         width: Int = BitmapCanvas.defaultWidth,
         height: Int = BitmapCanvas.defaultHeight,
         background: CanvasBackground = .white
     ) {
-        self.width = width
-        self.height = height
-        self.pixels = Self.makeFilledBuffer(width: width, height: height, background: background)
+        let clampedW = min(max(width, 1), Self.maxDimension)
+        let clampedH = min(max(height, 1), Self.maxDimension)
+        self.width = clampedW
+        self.height = clampedH
+        self.pixels = Self.makeFilledBuffer(width: clampedW, height: clampedH, background: background)
     }
 
     private static func makeFilledBuffer(width: Int, height: Int, background: CanvasBackground) -> [UInt8] {
@@ -58,6 +64,17 @@ final class BitmapCanvas {
         history.record(width: width, height: height, pixels: pixels)
     }
 
+    /// Compacts the newest undo step against the current pixels so large canvases don't keep a
+    /// full uncompressed copy in memory between edits.
+    func commitUndoSnapshot() {
+        history.compactLatest(width: width, height: height, pixels: pixels)
+    }
+
+    /// Removes the newest undo step without applying it (e.g. cancelling a tentative no-op paste).
+    func discardLastUndoSnapshot() {
+        history.discardLatest()
+    }
+
     @discardableResult
     func undo() -> Bool {
         guard history.undo(width: &width, height: &height, pixels: &pixels) else { return false }
@@ -77,9 +94,11 @@ final class BitmapCanvas {
         height: Int = BitmapCanvas.defaultHeight,
         background: CanvasBackground = .white
     ) {
-        self.width = width
-        self.height = height
-        self.pixels = Self.makeFilledBuffer(width: width, height: height, background: background)
+        let clampedW = min(max(width, 1), Self.maxDimension)
+        let clampedH = min(max(height, 1), Self.maxDimension)
+        self.width = clampedW
+        self.height = clampedH
+        self.pixels = Self.makeFilledBuffer(width: clampedW, height: clampedH, background: background)
         self.cachedImage = nil
         self.history.removeAll()
     }
@@ -88,6 +107,7 @@ final class BitmapCanvas {
         pushUndoSnapshot()
         pixels = Self.makeFilledBuffer(width: width, height: height, background: background)
         cachedImage = nil
+        commitUndoSnapshot()
     }
 
     // MARK: - Selection, Inversion & Flip Operations
@@ -195,7 +215,7 @@ final class BitmapCanvas {
     func region(from cgImage: CGImage, background: CanvasBackground = .transparent) -> PixelRegion? {
         let w = cgImage.width
         let h = cgImage.height
-        guard w > 0, h > 0 else { return nil }
+        guard Self.isValidSize(width: w, height: h) else { return nil }
         var buf = Self.makeFilledBuffer(width: w, height: h, background: background)
         let drawn: Bool = buf.withUnsafeMutableBytes { rawBuffer in
             guard let baseAddress = rawBuffer.baseAddress,
@@ -217,10 +237,11 @@ final class BitmapCanvas {
         return PixelRegion(width: w, height: h, pixels: buf)
     }
 
-    func expandIfNeeded(minWidth: Int, minHeight: Int, background: CanvasBackground = .white) {
-        let newWidth = max(width, minWidth)
-        let newHeight = max(height, minHeight)
-        guard newWidth != width || newHeight != height else { return }
+    @discardableResult
+    func expandIfNeeded(minWidth: Int, minHeight: Int, background: CanvasBackground = .white) -> Bool {
+        let newWidth = min(max(width, minWidth), Self.maxDimension)
+        let newHeight = min(max(height, minHeight), Self.maxDimension)
+        guard newWidth != width || newHeight != height else { return false }
 
         var expanded = Self.makeFilledBuffer(width: newWidth, height: newHeight, background: background)
 
@@ -236,10 +257,17 @@ final class BitmapCanvas {
         height = newHeight
         pixels = expanded
         cachedImage = nil
+        return true
     }
 
     func invertColors(in rect: CGRect? = nil) {
-        let target = rect.flatMap { clippedPixelRect($0) } ?? CGRect(x: 0, y: 0, width: width, height: height)
+        let target: CGRect
+        if let rect {
+            guard let clipped = clippedPixelRect(rect) else { return }
+            target = clipped
+        } else {
+            target = CGRect(x: 0, y: 0, width: width, height: height)
+        }
         let x0 = Int(target.minX)
         let y0 = Int(target.minY)
         let x1 = Int(target.maxX)
@@ -252,26 +280,33 @@ final class BitmapCanvas {
                 let offset = (y * width + x) * 4
                 let alpha = pixels[offset + 3]
                 guard alpha > 0 else { continue }
-                pixels[offset] = alpha &- pixels[offset]
-                pixels[offset + 1] = alpha &- pixels[offset + 1]
-                pixels[offset + 2] = alpha &- pixels[offset + 2]
+                pixels[offset] = alpha > pixels[offset] ? alpha - pixels[offset] : 0
+                pixels[offset + 1] = alpha > pixels[offset + 1] ? alpha - pixels[offset + 1] : 0
+                pixels[offset + 2] = alpha > pixels[offset + 2] ? alpha - pixels[offset + 2] : 0
             }
         }
         cachedImage = nil
+        commitUndoSnapshot()
     }
 
     static func invertColors(in region: inout PixelRegion) {
         for i in stride(from: 0, to: region.pixels.count, by: 4) {
             let alpha = region.pixels[i + 3]
             guard alpha > 0 else { continue }
-            region.pixels[i] = alpha &- region.pixels[i]
-            region.pixels[i + 1] = alpha &- region.pixels[i + 1]
-            region.pixels[i + 2] = alpha &- region.pixels[i + 2]
+            region.pixels[i] = alpha > region.pixels[i] ? alpha - region.pixels[i] : 0
+            region.pixels[i + 1] = alpha > region.pixels[i + 1] ? alpha - region.pixels[i + 1] : 0
+            region.pixels[i + 2] = alpha > region.pixels[i + 2] ? alpha - region.pixels[i + 2] : 0
         }
     }
 
     func flipHorizontal(in rect: CGRect? = nil) {
-        let target = rect.flatMap { clippedPixelRect($0) } ?? CGRect(x: 0, y: 0, width: width, height: height)
+        let target: CGRect
+        if let rect {
+            guard let clipped = clippedPixelRect(rect) else { return }
+            target = clipped
+        } else {
+            target = CGRect(x: 0, y: 0, width: width, height: height)
+        }
         let x0 = Int(target.minX)
         let y0 = Int(target.minY)
         let x1 = Int(target.maxX)
@@ -290,6 +325,7 @@ final class BitmapCanvas {
             }
         }
         cachedImage = nil
+        commitUndoSnapshot()
     }
 
     static func flipHorizontal(in region: inout PixelRegion) {
@@ -306,7 +342,13 @@ final class BitmapCanvas {
     }
 
     func flipVertical(in rect: CGRect? = nil) {
-        let target = rect.flatMap { clippedPixelRect($0) } ?? CGRect(x: 0, y: 0, width: width, height: height)
+        let target: CGRect
+        if let rect {
+            guard let clipped = clippedPixelRect(rect) else { return }
+            target = clipped
+        } else {
+            target = CGRect(x: 0, y: 0, width: width, height: height)
+        }
         let x0 = Int(target.minX)
         let y0 = Int(target.minY)
         let x1 = Int(target.maxX)
@@ -327,6 +369,7 @@ final class BitmapCanvas {
             }
         }
         cachedImage = nil
+        commitUndoSnapshot()
     }
 
     static func flipVertical(in region: inout PixelRegion) {
@@ -365,6 +408,7 @@ final class BitmapCanvas {
         height = h
         pixels = resized
         cachedImage = nil
+        commitUndoSnapshot()
         return true
     }
 
@@ -375,10 +419,11 @@ final class BitmapCanvas {
         height = region.height
         pixels = region.pixels
         cachedImage = nil
+        commitUndoSnapshot()
         return true
     }
 
-    private func clippedPixelRect(_ rect: CGRect) -> CGRect? {
+    func clippedPixelRect(_ rect: CGRect) -> CGRect? {
         let std = rect.standardized
         let x0 = max(0, Int(floor(std.minX)))
         let y0 = max(0, Int(floor(std.minY)))
@@ -411,6 +456,59 @@ final class BitmapCanvas {
         )
         cachedImage = image
         return image
+    }
+
+    /// Draws the portion of the bitmap intersecting `dirtyRect` into a flipped AppKit `CGContext`.
+    /// When `cachedImage` is unavailable (e.g. mid-freehand stroke) and `dirtyRect` is a subset of
+    /// the canvas, only the dirty sub-rectangle is copied into a temporary `CGImage`.
+    func draw(in cgContext: CGContext, displayRect: CGRect, dirtyRect: CGRect, scale: CGFloat) {
+        if let cachedImage {
+            cgContext.saveGState()
+            cgContext.interpolationQuality = .none
+            cgContext.translateBy(x: 0, y: displayRect.height)
+            cgContext.scaleBy(x: 1, y: -1)
+            cgContext.draw(cachedImage, in: displayRect)
+            cgContext.restoreGState()
+            return
+        }
+
+        let area = displayRect.intersection(dirtyRect)
+        guard !area.isNull, !area.isEmpty else { return }
+
+        let x0 = max(0, Int(floor(area.minX / scale)))
+        let y0 = max(0, Int(floor(area.minY / scale)))
+        let x1 = min(width, Int(ceil(area.maxX / scale)))
+        let y1 = min(height, Int(ceil(area.maxY / scale)))
+        guard x1 > x0, y1 > y0 else { return }
+
+        let subW = x1 - x0
+        let subH = y1 - y0
+        if subW * subH * 2 >= width * height {
+            guard let fullImage = makeCGImage() else { return }
+            cgContext.saveGState()
+            cgContext.interpolationQuality = .none
+            cgContext.translateBy(x: 0, y: displayRect.height)
+            cgContext.scaleBy(x: 1, y: -1)
+            cgContext.draw(fullImage, in: displayRect)
+            cgContext.restoreGState()
+            return
+        }
+
+        guard let subRegion = extractRegion(CGRect(x: x0, y: y0, width: subW, height: subH)),
+              let subImage = makeCGImage(from: subRegion) else { return }
+
+        let dstRect = CGRect(
+            x: CGFloat(x0) * scale,
+            y: CGFloat(y0) * scale,
+            width: CGFloat(subW) * scale,
+            height: CGFloat(subH) * scale
+        )
+        cgContext.saveGState()
+        cgContext.interpolationQuality = .none
+        cgContext.translateBy(x: dstRect.origin.x, y: dstRect.origin.y + dstRect.height)
+        cgContext.scaleBy(x: 1, y: -1)
+        cgContext.draw(subImage, in: CGRect(origin: .zero, size: dstRect.size))
+        cgContext.restoreGState()
     }
 
     private func withFlippedCGContext(antialiased: Bool = false, _ body: (CGContext) -> Void) {
@@ -620,6 +718,7 @@ final class BitmapCanvas {
         }
 
         cachedImage = nil
+        commitUndoSnapshot()
         return true
     }
 
@@ -641,17 +740,27 @@ final class BitmapCanvas {
         .png, .jpeg, .heic, .heif, .tiff, .gif, .bmp, .webP, .ico, .icns,
     ]
 
-    static let supportedSaveTypes: [UTType] = [
-        .png, .jpeg, .tiff, .bmp, .gif, .heic,
-    ]
+    private static let supportsHEICWrite: Bool = {
+        let writable = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
+        return writable.contains(UTType.heic.identifier)
+    }()
+
+    static let supportedSaveTypes: [UTType] = {
+        var types: [UTType] = [.png, .jpeg, .tiff, .bmp, .gif]
+        if supportsHEICWrite {
+            types.append(.heic)
+        }
+        return types
+    }()
 
     static func canOpenFile(at url: URL) -> Bool {
         guard url.isFileURL else { return false }
-        if let isDir = try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory, isDir {
+        let resolved = url.resolvingSymlinksInPath()
+        if let isDir = try? resolved.resourceValues(forKeys: [.isDirectoryKey]).isDirectory, isDir {
             return false
         }
-        let contentType = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
-            ?? UTType(filenameExtension: url.pathExtension)
+        let contentType = (try? resolved.resourceValues(forKeys: [.contentTypeKey]).contentType)
+            ?? UTType(filenameExtension: resolved.pathExtension)
         guard let contentType else { return false }
         return supportedOpenTypes.contains { contentType.conforms(to: $0) }
     }
@@ -666,11 +775,8 @@ final class BitmapCanvas {
         if type.conforms(to: .tiff) { return .tiff }
         if type.conforms(to: .bmp) { return .bmp }
         if type.conforms(to: .gif) { return .gif }
-        if type.conforms(to: .heic) || type.conforms(to: .heif) {
-            let writable = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
-            if writable.contains(UTType.heic.identifier) {
-                return .heic
-            }
+        if (type.conforms(to: .heic) || type.conforms(to: .heif)), supportsHEICWrite {
+            return .heic
         }
         return nil
     }
@@ -681,7 +787,20 @@ final class BitmapCanvas {
         return rep.representation(using: .png, properties: [:])
     }
 
-    func imageData(for type: UTType, jpegQuality: CGFloat = 0.92) -> Data? {
+    /// Encodes the canvas (optionally compositing an uncommitted floating selection without
+    /// mutating the canvas) to the requested image format.
+    func imageData(
+        for type: UTType,
+        jpegQuality: CGFloat = 0.92,
+        overlay: (region: PixelRegion, origin: CGPoint)? = nil
+    ) -> Data? {
+        if let overlay {
+            let copy = BitmapCanvas(width: width, height: height, background: .transparent)
+            copy.pixels = pixels
+            copy.stampRegion(overlay.region, at: overlay.origin)
+            return copy.imageData(for: type, jpegQuality: jpegQuality, overlay: nil)
+        }
+
         if type.conforms(to: .png) {
             return pngData()
         }
@@ -801,27 +920,43 @@ final class BitmapCanvas {
         return ctx.makeImage()
     }
 
+    /// Decodes an image file into an upright `CGImage` and checks that it fits within `maxDimension`.
+    static func decodeImage(from url: URL) -> CGImage? {
+        let resolved = url.resolvingSymlinksInPath()
+        guard let source = CGImageSourceCreateWithURL(resolved as CFURL, nil),
+              let cgImage = decodeOrientedCGImage(from: source),
+              isValidSize(width: cgImage.width, height: cgImage.height) else {
+            return nil
+        }
+        return cgImage
+    }
+
+    /// Decodes raw image bytes into an upright `CGImage` and checks that it fits within `maxDimension`.
+    static func decodeImage(from data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = decodeOrientedCGImage(from: source),
+              isValidSize(width: cgImage.width, height: cgImage.height) else {
+            return nil
+        }
+        return cgImage
+    }
+
     /// Loads any supported image file (PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP, etc.)
     /// with EXIF orientation applied and its alpha channel intact.
     func loadImage(from url: URL) -> Bool {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = Self.decodeOrientedCGImage(from: source) else {
-            return false
-        }
+        guard let cgImage = Self.decodeImage(from: url) else { return false }
         return loadImage(cgImage: cgImage)
     }
 
     func loadImage(from data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = Self.decodeOrientedCGImage(from: source) else {
-            return false
-        }
+        guard let cgImage = Self.decodeImage(from: data) else { return false }
         return loadImage(cgImage: cgImage)
     }
 
     func loadImage(cgImage: CGImage) -> Bool {
-        let newWidth = max(cgImage.width, 1)
-        let newHeight = max(cgImage.height, 1)
+        let newWidth = cgImage.width
+        let newHeight = cgImage.height
+        guard Self.isValidSize(width: newWidth, height: newHeight) else { return false }
         var newPixels = Self.makeFilledBuffer(width: newWidth, height: newHeight, background: .transparent)
 
         let drawn: Bool = newPixels.withUnsafeMutableBytes { rawBuffer in
